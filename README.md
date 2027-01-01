@@ -30,7 +30,7 @@
 **PAD Studio** is a heavily customized build for **Xiaomi Pad 8 (Android 17)**, focused on documentary editing, professional color grading, and smooth tablet touch workflows.
 
 ### Brand & Tablet Workspace
-- **PAD Studio Rebrand & New Logo:** Renamed launcher label, splash screen, window title, About dialog, README, and GitHub repository to **PAD Studio** with the metallic shutter-`S` emblem across `resources/drift.png`, Android legacy/round mipmaps, adaptive foreground/background (`#101318`), and Android 13–17 themed monochrome icon.
+- **PAD Studio Rebrand & New Logo:** Renamed launcher label, splash screen, window title, About dialog, README, and GitHub repository to **PAD Studio** with the glowing amber/blue clapperboard emblem across `resources/drift.png`, Android legacy/round mipmaps, adaptive foreground/background (`#02060E`), and Android 13–17 themed monochrome icon.
 - **Immersive Fullscreen Mode:** Hides status/navigation bars on launch with edge-swipe reveal, cutout-safe margins, and a manual Fullscreen ON/OFF header toggle.
 - **Touch & Tablet Optimization:** Enlarged video preview viewport with compact single-row transport bar, neon/dark-gray separated toolbar styling, horizontal media category navigation, and touch-safe clip trimming vs. scrolling.
 

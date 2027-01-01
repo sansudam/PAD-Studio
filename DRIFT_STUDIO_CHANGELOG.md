@@ -515,3 +515,11 @@ In `src/ui/timeline/TimelineTrackItem.cpp`, the `m_longPress` timeout lambda onl
   - `README.md`: updated headings, badges, links, and repo references to **`sansudam/PAD-Studio`**.
 - Preserved internal `QCoreApplication::setApplicationName("CutWire Drift")` and `org.cutwire.drift.debug` package ID so existing projects, imported `.cube` LUTs, settings, and upgrades remain intact on Xiaomi Pad 8.
 - Renamed GitHub repository from `sansudam/Drift-Studio` to **`sansudam/PAD-Studio`**.
+
+## Stage 21 — Replace PAD Studio Logo with Neon Clapperboard Icon
+
+### Changes
+- Replaced **`resources/drift.png`** and **`Drift_icon.png`** (`512x512` rounded squircle RGBA) with the new amber/blue neon glowing clapperboard emblem (`photo-20270101-080703-vd50nh.png`).
+- Regenerated all Android legacy (`ic_launcher.png`) and round (`ic_launcher_round.png`) mipmaps across `mdpi`–`xxxhdpi` (`48–192 px`).
+- Updated Android adaptive foreground **`android/res/drawable-nodpi/ic_launcher_foreground.png`** (`432x432`, inset at 66% with soft edge blend), themed monochrome **`ic_launcher_monochrome.png`**, and **`android/res/drawable/ic_launcher_background.xml`** (`#02060E`).
+- Updated `README.md` logo description and pushed to `sansudam/PAD-Studio`.
