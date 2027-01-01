@@ -494,3 +494,12 @@ In `src/ui/timeline/TimelineTrackItem.cpp`, the `m_longPress` timeout lambda onl
   - Added all requested camera-specific presets: **DJI D-Log**, **DJI D-Log M**, **DJI D-Gamut**, **Sony S-Log2**, **Sony S-Log3**, **Canon C-Log**, **Canon C-Log2**, **Canon C-Log3**, **Panasonic V-Log**, **ARRI LogC**, **Blackmagic Film**, **HDR PQ Output**, and **HDR HLG Output**.
   - Replaced `checked:` binding on `cstEnableSwitch` and `cstBypassBtn` with `Binding { restoreMode: Binding.RestoreNone }` so the switch, `Active`/`Bypassed`/`Off` status text, `Bypass` button, and row opacity stay strictly locked to the real engine state.
   - Auto-cleared `cstBypass = 0` whenever enabling CST or changing any CST dropdown, and dimmed CST rows when bypassed.
+
+## Stage 19 — Replace App Logo & Android Adaptive Icons
+
+### Changes
+- Extracted the new metallic silver shutter-'S' emblem cleanly from the user-supplied logo (`photo-20270101-065921-jws0c0.jpg`) with supersampled antialiased circular masking (removing the outer dark noise frame).
+- Replaced **`resources/drift.png`** (`512x512` RGBA rounded dark slate square) used by the startup splash screen, About dialog, and app window icon.
+- Replaced all Android legacy and round launcher mipmaps (**`android/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png`** and **`ic_launcher_round.png`** at `48/72/96/144/192` px).
+- Replaced Android 26+ adaptive foreground and Android 13–17 themed monochrome layers with **`android/res/drawable-nodpi/ic_launcher_foreground.png`** and **`ic_launcher_monochrome.png`** (`432x432`, emblem scaled to 60% inside the 66% safe zone) and updated **`android/res/drawable/ic_launcher_background.xml`** to solid `#101318`.
+- Removed the superseded yellow vector `ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml`.
