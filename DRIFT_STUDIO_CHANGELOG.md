@@ -503,3 +503,15 @@ In `src/ui/timeline/TimelineTrackItem.cpp`, the `m_longPress` timeout lambda onl
 - Replaced all Android legacy and round launcher mipmaps (**`android/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png`** and **`ic_launcher_round.png`** at `48/72/96/144/192` px).
 - Replaced Android 26+ adaptive foreground and Android 13–17 themed monochrome layers with **`android/res/drawable-nodpi/ic_launcher_foreground.png`** and **`ic_launcher_monochrome.png`** (`432x432`, emblem scaled to 60% inside the 66% safe zone) and updated **`android/res/drawable/ic_launcher_background.xml`** to solid `#101318`.
 - Removed the superseded yellow vector `ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml`.
+
+## Stage 20 — Rebrand App & GitHub Repository to PAD Studio
+
+### Changes
+- Renamed user-facing branding to **PAD Studio**:
+  - `CMakeLists.txt`: `DRIFT_ANDROID_APP_NAME` default changed to `"PAD Studio"`.
+  - `src/app/StartupSplash.cpp`: splash title changed to `"PAD Studio"`.
+  - `src/qml/Main.qml`: window title changed to `"PAD Studio"`.
+  - `src/qml/components/dialogs/AboutDialog.qml`: title/header changed to `"About PAD Studio"` / `"PAD Studio"` with GPLv3 attribution to CutWire Studios' Drift.
+  - `README.md`: updated headings, badges, links, and repo references to **`sansudam/PAD-Studio`**.
+- Preserved internal `QCoreApplication::setApplicationName("CutWire Drift")` and `org.cutwire.drift.debug` package ID so existing projects, imported `.cube` LUTs, settings, and upgrades remain intact on Xiaomi Pad 8.
+- Renamed GitHub repository from `sansudam/Drift-Studio` to **`sansudam/PAD-Studio`**.

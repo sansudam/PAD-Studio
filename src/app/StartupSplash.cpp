@@ -111,7 +111,7 @@ void StartupSplash::drawContents(QPainter *painter)
     painter->setFont(m_titleFont);
     painter->setPen(m_foreground);
     painter->drawText(QRectF(textX, kMargin, kWidth - textX - kMargin, 32), Qt::AlignLeft | Qt::AlignVCenter,
-                      QStringLiteral("Drift"));
+                      QStringLiteral("PAD Studio"));
     painter->setFont(m_bodyFont);
     painter->setPen(m_foregroundMuted);
     painter->drawText(QRectF(textX, kMargin + 32, kWidth - textX - kMargin, 20), Qt::AlignLeft | Qt::AlignVCenter,

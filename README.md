@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="resources/drift.png" alt="Drift Studio logo" width="128" height="128">
+  <img src="resources/drift.png" alt="PAD Studio logo" width="128" height="128">
 </p>
 
-<h1 align="center">Drift Studio</h1>
+<h1 align="center">PAD Studio</h1>
 
 <p align="center">
   <strong>Customized Android tablet video editor built for Xiaomi Pad 8 (Android 17)</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/sansudam/Drift-Studio/releases"><img src="https://img.shields.io/badge/release-v1.0.0--drift--studio-F5B942?style=flat&labelColor=101318" alt="Release v1.0.0-drift-studio" height="24"></a>
+  <a href="https://github.com/sansudam/PAD-Studio/releases"><img src="https://img.shields.io/badge/release-v1.0.0--pad--studio-F5B942?style=flat&labelColor=101318" alt="Release v1.0.0-pad-studio" height="24"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-22D3EE?style=flat&labelColor=101318" alt="License: GPL-3.0" height="24"></a>
   <img src="https://img.shields.io/badge/platform-Android%20arm64--v8a%20(Tablet)-34D399?style=flat&labelColor=101318" alt="Platform: Android arm64-v8a" height="24">
 </p>
@@ -18,19 +18,19 @@
 
 ## Download
 
-- **Latest Release:** [Releases — `sansudam/Drift-Studio`](https://github.com/sansudam/Drift-Studio/releases)
-- **Package:** `org.cutwire.drift.debug` (`arm64-v8a`, `versionName 1.0.0`, `minSdk 28`, `targetSdk 36`)
-- **Latest APK:** `drift-studio-arm64-v8a-debug.apk` (`98 MB`, SHA-256: `50f074cbed5c4e3f9357be029ab02fad0090c39e052932a67311524ca00a18a8`)
-- **Source Code:** Click **`<> Code`** → **`Download ZIP`** or clone with `git clone https://github.com/sansudam/Drift-Studio.git`
+- **Latest Release:** [Releases — `sansudam/PAD-Studio`](https://github.com/sansudam/PAD-Studio/releases)
+- **Package:** `org.cutwire.drift.debug` (launcher label: **PAD Studio**, `arm64-v8a`, `versionName 1.0.0`, `minSdk 28`, `targetSdk 36`)
+- **Latest APK:** `pad-studio-arm64-v8a-debug.apk`
+- **Source Code:** Click **`<> Code`** → **`Download ZIP`** or clone with `git clone https://github.com/sansudam/PAD-Studio.git`
 
 ---
 
-## What We Built (Stages 1–19)
+## What We Built (Stages 1–20)
 
-Drift Studio is a heavily customized build for **Xiaomi Pad 8 (Android 17)**, focused on documentary editing, professional color grading, and smooth tablet touch workflows.
+**PAD Studio** is a heavily customized build for **Xiaomi Pad 8 (Android 17)**, focused on documentary editing, professional color grading, and smooth tablet touch workflows.
 
 ### Brand & Tablet Workspace
-- **New Drift Studio Logo & Adaptive Icons:** Metallic shutter-`S` emblem applied across the in-app splash screen, About dialog, window icon (`resources/drift.png`), Android legacy/round mipmaps, adaptive foreground/background (`#101318`), and Android 13–17 themed monochrome icon.
+- **PAD Studio Rebrand & New Logo:** Renamed launcher label, splash screen, window title, About dialog, README, and GitHub repository to **PAD Studio** with the metallic shutter-`S` emblem across `resources/drift.png`, Android legacy/round mipmaps, adaptive foreground/background (`#101318`), and Android 13–17 themed monochrome icon.
 - **Immersive Fullscreen Mode:** Hides status/navigation bars on launch with edge-swipe reveal, cutout-safe margins, and a manual Fullscreen ON/OFF header toggle.
 - **Touch & Tablet Optimization:** Enlarged video preview viewport with compact single-row transport bar, neon/dark-gray separated toolbar styling, horizontal media category navigation, and touch-safe clip trimming vs. scrolling.
 
@@ -71,7 +71,7 @@ Built with **C++23**, **Qt 6.11.1**, **Android NDK 27.2**, **FFmpeg n9.1**, **Sk
 ./third_party/build-android.sh arm64-v8a
 ./third_party/build-skia.sh android-arm64-v8a
 
-# Build Drift Studio APK
+# Build PAD Studio APK
 cmake --build build/android-arm64-v8a --target drift apk -- -j"$(nproc)"
 ```
 
@@ -79,6 +79,6 @@ cmake --build build/android-arm64-v8a --target drift apk -- -j"$(nproc)"
 
 ## Upstream Attribution & License
 
-Drift Studio is distributed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+PAD Studio is distributed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
 
 Based on upstream [CutWire-Studios/Drift](https://github.com/CutWire-Studios/Drift).
