@@ -40,6 +40,8 @@ Item {
     signal canceled(int device)
     // Hosts whose release commits should turn this off and revert on canceled() instead.
     property bool releaseOnCancel: true
+    // Keeps Flickables from stealing single-finger drags (e.g. timeline clip trim handles).
+    property bool forcePreventStealing: false
 
     width: touchHitSize
     height: touchHitHeight
@@ -140,8 +142,9 @@ Item {
         anchors.fill: parent
         enabled: knob.enabled
         hoverEnabled: true
-        // A finger's drag can be taken over by a two-finger pinch above or behind the grip.
-        preventStealing: !pressedByTouch
+        // A finger's drag can be taken over by a two-finger pinch above or behind the grip,
+        // unless the host explicitly requests stealing prevention (e.g. clip trim handles).
+        preventStealing: knob.forcePreventStealing || !pressedByTouch
         acceptedButtons: Qt.LeftButton
         cursorShape: typeof knob.cursor === "number" ? knob.cursor : Qt.ArrowCursor
 

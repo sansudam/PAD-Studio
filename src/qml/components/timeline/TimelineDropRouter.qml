@@ -28,7 +28,7 @@ QtObject {
             return { "track": -1, "newTrackIndex": 0 }
         var cursor = 0
         for (var i = 0; i < tracks.length; i++) {
-            if (tracks[i].isAdjustmentLane)
+            if (tracks[i].isAdjustmentLane && tracks[i].showAsRow !== true)
                 continue
             const h = panel.trackHeight(i)
             const rowEnd = cursor + h

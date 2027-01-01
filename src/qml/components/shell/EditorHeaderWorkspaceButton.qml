@@ -40,9 +40,14 @@ Row {
         id: chip
         width: chipRow.implicitWidth + Theme.spacingXl * 2
         height: 32
-        radius: Theme.c.editorHeaderWorkspaceButton.radius
-        color: chipArea.containsMouse || workspaceMenu.opened ? Theme.c.editorHeaderWorkspaceButton.backgroundHover
-                                                              : Theme.c.editorHeaderWorkspaceButton.background
+        radius: Theme.radiusSm
+        color: chipArea.containsMouse || workspaceMenu.opened
+               ? Qt.lighter(Theme.panelAccent, 1.35)
+               : Theme.panelAccent
+        border.width: 1
+        border.color: chipArea.containsMouse || workspaceMenu.opened
+                      ? Qt.lighter(Theme.panelBorder, 1.8)
+                      : Qt.lighter(Theme.panelBorder, 1.25)
         anchors.verticalCenter: parent.verticalCenter
 
         Behavior on color {
@@ -62,17 +67,17 @@ Row {
 
             Text {
                 text: root.activeName
-                color: Theme.c.editorHeaderWorkspaceButton.foreground
+                color: Qt.lighter("#F5B942", 1.2)
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSm
-                font.weight: Font.Medium
+                font.weight: Font.DemiBold
                 anchors.verticalCenter: parent.verticalCenter
             }
 
             IconGlyph {
                 glyph: Theme.icons.chevronDown
                 iconSize: Theme.iconSizeSm
-                iconColor: Theme.c.editorHeaderWorkspaceButton.icon
+                iconColor: "#F5B942"
                 anchors.verticalCenter: parent.verticalCenter
             }
         }

@@ -114,6 +114,16 @@ StreamInfo describeStream(const AVFormatContext *fmt, const AVStream *stream)
         if (const AVPixFmtDescriptor *pixDesc =
                 av_pix_fmt_desc_get(static_cast<AVPixelFormat>(par->format)))
             info.bitDepth = pixDesc->comp[0].depth;
+        if (par->color_primaries != AVCOL_PRI_UNSPECIFIED && par->color_primaries != AVCOL_PRI_RESERVED0
+            && par->color_primaries != AVCOL_PRI_RESERVED) {
+            if (const char *name = av_color_primaries_name(par->color_primaries))
+                info.colorPrimaries = QString::fromUtf8(name);
+        }
+        if (par->color_trc != AVCOL_TRC_UNSPECIFIED && par->color_trc != AVCOL_TRC_RESERVED0
+            && par->color_trc != AVCOL_TRC_RESERVED) {
+            if (const char *name = av_color_transfer_name(par->color_trc))
+                info.colorTransfer = QString::fromUtf8(name);
+        }
         break;
     case AVMEDIA_TYPE_AUDIO:
         info.type = StreamInfo::Type::Audio;

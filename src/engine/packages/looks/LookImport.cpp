@@ -89,7 +89,7 @@ LookImportResult importCubeFiles(const QStringList &paths, const QString &destRo
             continue;
         }
 
-        const QVariantMap manifest{{QStringLiteral("name"), stem}, {QStringLiteral("category"), QStringLiteral("My Looks")}};
+        const QVariantMap manifest{{QStringLiteral("name"), stem}, {QStringLiteral("category"), QStringLiteral("My LUTs")}};
         if (!QFile::copy(path, QDir(staging.path()).filePath(QStringLiteral("look.cube")))
             || !writeManifest(QDir(staging.path()).filePath(QStringLiteral("look.json")), manifest)) {
             result.errors << QStringLiteral("%1: could not write the look").arg(info.fileName());

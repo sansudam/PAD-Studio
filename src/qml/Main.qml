@@ -178,8 +178,14 @@ EditorWindow {
     onHeightChanged: geometrySettleTimer.restart()
 
     // System-bar and cutout insets. Desktop windows have none, so this stays 0 there.
+    // In Android immersive fullscreen mode, remove the top/bottom bar gap so the workspace
+    // fills the full screen height while swiping from the edge reveals transient system bars.
     function _safeMargin(side) {
-        return Qt.platform.os === "android" ? window.contentItem.SafeArea.margins[side] : 0
+        if (Qt.platform.os !== "android")
+            return 0
+        if (EditorState.preferences.immersiveFullscreen && (side === "top" || side === "bottom"))
+            return 0
+        return window.contentItem.SafeArea.margins[side]
     }
 
     function restoreWindowGeometry() {

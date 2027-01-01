@@ -43,6 +43,8 @@
 #include <QFuture>
 #include <QHash>
 #include <QImage>
+#include <QMutex>
+#include <QWaitCondition>
 #include <QJsonObject>
 #include <QMatrix4x4>
 #include <QMediaDevices>
@@ -521,6 +523,8 @@ class AppController : public QObject
     // dialog says "audio" rather than "video".
     Q_PROPERTY(bool exportAudioOnly READ exportAudioOnly NOTIFY exportInProgressChanged FINAL)
     Q_PROPERTY(double exportProgress READ exportProgress NOTIFY exportProgressChanged FINAL)
+    Q_PROPERTY(bool exportPaused READ exportPaused NOTIFY exportPausedChanged FINAL)
+    Q_PROPERTY(QVariantMap lastExportSummary READ lastExportSummary NOTIFY exportInProgressChanged FINAL)
     Q_PROPERTY(bool canShareExport READ canShareExport NOTIFY canShareExportChanged FINAL)
     Q_PROPERTY(QList<drift::ExportHistoryEntry> exportHistory READ exportHistory NOTIFY exportHistoryChanged FINAL)
     Q_PROPERTY(bool subtitleGenerating READ subtitleGenerating NOTIFY subtitleGeneratingChanged FINAL)
@@ -775,6 +779,8 @@ public:
     // records who asked for it. Not invokable.
     void setExportRequestedByAgent(bool byAgent) { m_exportRequestedByAgent = byAgent; }
     double exportProgress() const;
+    bool exportPaused() const { return m_exportPaused.loadRelaxed() != 0; }
+    QVariantMap lastExportSummary() const { return m_lastExportSummary; }
     bool canShareExport() const;
     QList<drift::ExportHistoryEntry> exportHistory() const;
     bool subtitleGenerating() const { return m_subtitleGenerating; }
@@ -1039,6 +1045,7 @@ public:
     // track and applies only to that track's clips. Which of the two you get is the whole
     // difference between the two placements, so they are separate calls rather than a flag.
     Q_INVOKABLE void addAdjustmentTrack(const QString &kind);
+    Q_INVOKABLE void addTrackAdjustmentLayer(int videoTrackIndex = -1);
     // False, with the reason, for an effect that reads one clip's face landmarks or depth map
     // aimed at a standalone adjustment layer (trackIndex < 0 means a new one): the canvas it
     // grades has neither, so the effect would silently do nothing.
@@ -1755,6 +1762,13 @@ public:
     Q_INVOKABLE void separateAudioFromSelection();
     Q_INVOKABLE bool canSeparateAudioClip(int trackIndex, int clipIndex) const;
     Q_INVOKABLE void separateAudioFromClip(int trackIndex, int clipIndex);
+    // CapCut-style Extract Audio: creates an independent (unlinked) audio-only clip from the
+    // original audio stream with zero re-encoding and mutes the video's embedded audio.
+    Q_INVOKABLE void extractAudioFromClip(int trackIndex, int clipIndex);
+    Q_INVOKABLE bool canRestoreEmbeddedAudio(int trackIndex, int clipIndex) const;
+    Q_INVOKABLE void restoreEmbeddedAudio(int trackIndex, int clipIndex);
+    Q_INVOKABLE bool canRecombineLinkedAudio(int trackIndex, int clipIndex) const;
+    Q_INVOKABLE void recombineLinkedAudio(int trackIndex, int clipIndex);
 
     // Composite clips: a nested timeline played as one clip. Making one moves the selection (and
     // its linked partners) into a new sequence and leaves a composite clip in its place.
@@ -1900,6 +1914,21 @@ public:
     Q_INVOKABLE void openCompositeClip(int trackIndex, int clipIndex);
     Q_INVOKABLE void openCompositeAsset(const QString &assetId);
     Q_INVOKABLE void closeSequenceTab(const QString &sequenceId);
+    // Linked multi-timeline (Master "" -> one-way child timelines with independent aspect ratios).
+    Q_INVOKABLE QString createLinkedTimeline(const QString &name, int width, int height,
+                                             bool linkedToMaster = true, bool fillFrame = false);
+    Q_INVOKABLE void renameSequence(const QString &sequenceId, const QString &name);
+    Q_INVOKABLE void setSequenceAspectResolution(const QString &sequenceId, int width, int height,
+                                                 bool reframeClips = true, bool fillFrame = false);
+    Q_INVOKABLE void setSequenceLinkedToMaster(const QString &sequenceId, bool linked);
+    Q_INVOKABLE QString duplicateSequenceIndependent(const QString &sequenceId);
+    Q_INVOKABLE void deleteSequence(const QString &sequenceId);
+    Q_INVOKABLE void resyncLinkedSequence(const QString &sequenceId, bool overwriteConflicts = false);
+    Q_INVOKABLE QStringList linkedTimelineIds() const;
+    Q_INVOKABLE QString sequenceAspectLabel(const QString &sequenceId) const;
+    Q_INVOKABLE void autoReframeSequenceClips(const QString &sequenceId, bool fillFrame = true);
+    void syncLinkedTimelinesFromMaster(const drift::Project &before);
+    void trackChildTimelineLocalEdits(const drift::Project &before);
     // Renders the composite clip's range to a new video file and swaps the clip (and any audio
     // separated from it) over to that file. Runs in the background on the export slot.
     Q_INVOKABLE bool flattenComposite(int trackIndex, int clipIndex);
@@ -2340,6 +2369,9 @@ public:
     // Per-track row height multiplier (DAW-style lane resize). Clamped to
     // trackHeightScaleMin()..trackHeightScaleMax().
     Q_INVOKABLE void setTrackHeightScale(int trackIndex, double scale);
+    Q_INVOKABLE void resetTrackHeight(int trackIndex);
+    Q_INVOKABLE void setAllTracksHeightScale(double scale);
+    Q_INVOKABLE void duplicateTrack(int trackIndex);
     Q_INVOKABLE double trackHeightScale(int trackIndex) const;
     Q_INVOKABLE void nudgeTrackHeightScale(int trackIndex, int steps);
     // The touch timeline has no per-lane resize handle and no room in the tool strip for a control
@@ -2579,8 +2611,17 @@ public:
     // neither reaches into the other's.
     Q_INVOKABLE void exportWithSettings(const QUrl &outputUrl, const drift::ExportOptions &settings,
                                         bool rememberChoice = true);
+    // Sequentially exports multiple timelines (each at its own independent aspect ratio/resolution).
+    Q_INVOKABLE void exportTimelinesBatch(const QStringList &sequenceIds,
+                                          const drift::ExportOptions &baseSettings);
     // The export would miss 3D scenes whose code has not been allowed to run here; it is refused then.
     Q_INVOKABLE bool exportNeedsSceneCode(const drift::ExportOptions &settings) const;
+    Q_INVOKABLE QVariantList exportContainerOptions() const;
+    Q_INVOKABLE QVariantMap exportCheckCompatibility(const drift::ExportOptions &settings) const;
+    Q_INVOKABLE QString exportHdrPreviewImage(bool applyHdr, const QString &colorMode, int peakNits,
+                                              int diffuseWhiteNits, double highlightRolloff,
+                                              double shadowLift);
+    Q_INVOKABLE void togglePauseExport();
     Q_INVOKABLE void cancelExport();
     // The main timeline as an export renders it (review tracks hidden and muted): what the render
     // queue stores so a job outlives later edits.
@@ -2674,6 +2715,7 @@ signals:
     void exportInProgressChanged();
     void imageExportInProgressChanged();
     void exportProgressChanged();
+    void exportPausedChanged();
     void canShareExportChanged();
     void exportHistoryChanged();
     // `location` is a human-readable folder ("Movies/Drift"), empty when ok is false.
@@ -3087,6 +3129,10 @@ protected:
     bool writeLightPose(int trackIndex, int clipIndex, const drift::SceneCamera3d &next, const QString &undoText);
     // Indices of the tracks removeEmptyTracks() would delete, ascending.
     QList<int> removableEmptyTrackIndices() const;
+    // Auto-removes secondary video tracks (V2, V3, ...) that become empty (0 clips) after a clip
+    // deletion while strictly preserving the Main Video Track (V1), audio tracks, locked tracks,
+    // recording track, and unrelated overlay tracks.
+    void pruneEmptiedSecondaryTracks(const drift::Project &before, const QSet<QString> &touchedTrackIds);
     // Adds a video Drift rendered to the bin as one undoable edit; returns its asset id.
     QString addRenderedVideoAsset(const QString &path, const QString &name,
                                   const QString &folderId, const MediaInfo &info,
@@ -3262,6 +3308,12 @@ protected:
     bool m_exportRequestedByAgent = false;
     double m_exportProgress = 0.0;
     QAtomicInt m_exportCancel = 0;
+    QAtomicInt m_exportPaused = 0;
+    QMutex m_exportPauseMutex;
+    QWaitCondition m_exportPauseCond;
+    QVariantMap m_lastExportSummary;
+    QImage m_cachedHdrPreviewSdr;
+    drift::TimeUs m_cachedHdrPreviewTimeUs = -1;
     QFuture<void> m_exportFuture;
 
     void captureCurrentFrame(const QUrl &outputUrl, bool copyToClipboard);

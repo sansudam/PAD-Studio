@@ -11,9 +11,11 @@ Item {
     property bool fill: false
     property bool leaf: true
     property bool holdsPreview: false
+    property bool holdsInspector: false
     property real minPx: 0
 
     readonly property bool fullscreen: ShellBridge.main?.previewFullscreen ?? false
+    readonly property bool inspectorHidden: root.holdsInspector && !EditorState.preferences.inspectorVisible
     readonly property bool horizontal: root.view?.orientation === Qt.Horizontal
     readonly property real extent: root.view ? (root.horizontal ? root.view.width : root.view.height) : 0
 
@@ -33,7 +35,7 @@ Item {
 
     // SplitView drops hidden items from the layout, which is what hands the window to
     // the preview.
-    visible: !root.fullscreen || root.holdsPreview
+    visible: (!root.fullscreen || root.holdsPreview) && !root.inspectorHidden
 
     SplitView.fillWidth: root.horizontal && root.fill
     SplitView.fillHeight: !root.horizontal && root.fill

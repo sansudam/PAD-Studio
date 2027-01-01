@@ -79,6 +79,16 @@
     { "identifier": "qualifierInvert", "displayName": "Invert", "type": "bool", "group": "Qualifier", "groupCollapsed": true, "defaultValue": false },
     { "identifier": "qualifierShowMatte", "displayName": "Show Matte", "type": "bool", "group": "Qualifier", "groupCollapsed": true, "defaultValue": false },
 
+    { "identifier": "cstEnabled", "displayName": "CST Enabled", "type": "bool", "group": "CST", "groupCollapsed": true, "defaultValue": false },
+    { "identifier": "cstBypass", "displayName": "CST Bypass", "type": "bool", "group": "CST", "groupCollapsed": true, "defaultValue": false },
+    { "identifier": "cstInputSpace", "displayName": "Input Color Space", "type": "float", "group": "CST", "groupCollapsed": true, "minValue": 0, "maxValue": 12, "defaultValue": 0 },
+    { "identifier": "cstInputGamma", "displayName": "Input Gamma", "type": "float", "group": "CST", "groupCollapsed": true, "minValue": 0, "maxValue": 16, "defaultValue": 0 },
+    { "identifier": "cstOutputSpace", "displayName": "Output Color Space", "type": "float", "group": "CST", "groupCollapsed": true, "minValue": 0, "maxValue": 4, "defaultValue": 0 },
+    { "identifier": "cstOutputGamma", "displayName": "Output Gamma", "type": "float", "group": "CST", "groupCollapsed": true, "minValue": 0, "maxValue": 5, "defaultValue": 0 },
+    { "identifier": "cstToneMap", "displayName": "Tone Mapping", "type": "float", "group": "CST", "groupCollapsed": true, "minValue": 0, "maxValue": 4, "defaultValue": 0 },
+    { "identifier": "cstGamutMap", "displayName": "Gamut Mapping", "type": "float", "group": "CST", "groupCollapsed": true, "minValue": 0, "maxValue": 2, "defaultValue": 2 },
+    { "identifier": "cstMaxNits", "displayName": "Peak Luminance (nits)", "type": "float", "group": "CST", "groupCollapsed": true, "minValue": 100, "maxValue": 4000, "defaultValue": 1000 },
+
     { "identifier": "look", "displayName": "Look", "type": "lut", "group": "Look", "defaultValue": "" },
     { "identifier": "lookAmount", "displayName": "Look Intensity", "type": "float", "group": "Look", "minValue": 0, "maxValue": 1, "defaultValue": 1 }
   ],

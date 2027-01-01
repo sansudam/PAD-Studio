@@ -26,6 +26,9 @@ Item {
         return options
     }
 
+    property bool compact: false
+    readonly property bool dense: compact && !Theme.phone
+
     height: audioTabColumn.height
     implicitHeight: audioTabColumn.height
 
@@ -41,7 +44,7 @@ Item {
     Column {
         id: audioTabColumn
         width: root.width
-        spacing: Theme.phone ? Theme.spacingMd : Theme.spacingXl
+        spacing: root.dense ? 4 : (Theme.phone ? Theme.spacingMd : Theme.spacingXl)
 
         SearchAnchor {
             searchId: "audio-volume"
@@ -49,16 +52,12 @@ Item {
             keywords: "loud gain level mute"
             target: audioVolumeRow
         }
-        WorkspaceLink {
-            x: root.width - width
-            label: qsTr("Mixer ↗")
-            target: ({ panel: "audioMixer", track: EditorState.selectedTrack })
-        }
         PropertyKeyframeRow {
             id: audioVolumeRow
             width: root.width
             propDef: root.propVolume
             keyframeList: root.clipData.keyframes.volume.points
+            compactLabelWidth: root.dense ? 46 : -1
             useSlider: true
             editableWhilePlaying: true
             sliderFrom: 0
@@ -71,7 +70,7 @@ Item {
         Column {
             id: panSection
             width: parent.width
-            spacing: Theme.spacingSm
+            spacing: root.dense ? 2 : Theme.spacingSm
 
             readonly property real panValue: {
                 Reactive.dependsOn(root.clipDataRevision)
@@ -85,44 +84,14 @@ Item {
                 return (v < 0 ? qsTr("L %1") : qsTr("R %1")).arg(Math.round(Math.abs(v) * 100))
             }
 
-            Row {
-                visible: !Theme.touchInput
-                width: parent.width
-
-                Text {
-                    width: parent.width / 2
-                    text: qsTr("Pan")
-                    SearchAnchor {
-                        searchId: "audio-pan"
-                        title: qsTr("Pan")
-                        keywords: "balance left right stereo"
-                    }
-                    color: Theme.c.audioInspector.foregroundMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeXs
-                }
-
-                Text {
-                    width: parent.width / 2
-                    horizontalAlignment: Text.AlignRight
-                    // "L 50" / "C" / "R 50" reads faster than a signed fraction, and the
-                    // sign convention for pan is not something a user should have to recall.
-                    text: {
-                        const v = panSection.panValue
-                        if (Math.abs(v) < 0.005)
-                            return qsTr("C")
-                        return (v < 0 ? qsTr("L %1") : qsTr("R %1"))
-                                   .arg(Math.round(Math.abs(v) * 100))
-                    }
-                    color: Theme.c.audioInspector.foreground
-                    font.family: Theme.monoFontFamily
-                    font.pixelSize: Theme.fontSizeSm
-                }
-            }
-
             AndroidSliderRow {
-                visible: Theme.touchInput
+                compact: root.dense
                 label: qsTr("Pan")
+                SearchAnchor {
+                    searchId: "audio-pan"
+                    title: qsTr("Pan")
+                    keywords: "balance left right stereo"
+                }
                 value: panSection.panValue
                 from: -1
                 to: 1
@@ -137,35 +106,12 @@ Item {
                 onResetRequested: EditorState.setClipPan(
                                EditorState.selectedTrack, EditorState.selectedClip, 0)
             }
+        }
 
-            ThemedSlider {
-                id: panSlider
-                visible: !Theme.touchInput
-                label: qsTr("Pan")
-                width: parent.width
-                from: -1
-                to: 1
-                Binding on value {
-                    when: !panSlider.pressed
-                    value: panSection.panValue
-                }
-                onMoved: EditorState.previewSetClipPan(
-                             EditorState.selectedTrack, EditorState.selectedClip, value)
-                onPressedChanged: {
-                    if (pressed)
-                        EditorState.beginPreviewDrag(qsTr("Pan changed"))
-                    else
-                        EditorState.commitPreviewDrag()
-                }
-            }
-
-            ThemedButton {
-                visible: !Theme.touchInput
-                text: qsTr("Centre")
-                enabled: Math.abs(panSection.panValue) >= 0.005
-                onClicked: EditorState.setClipPan(
-                               EditorState.selectedTrack, EditorState.selectedClip, 0)
-            }
+        WorkspaceLink {
+            x: root.width - width
+            label: qsTr("Mixer ↗")
+            target: ({ panel: "audioMixer", track: EditorState.selectedTrack })
         }
 
         // ----- Audio Track Selection (Multi-Track) -------------------------
@@ -239,7 +185,7 @@ Item {
         Column {
             id: denoiseSection
             width: parent.width
-            spacing: Theme.spacingSm
+            spacing: root.dense ? 2 : Theme.spacingSm
             visible: root.fileAudio
 
             // Whether the model is on disk is a one-shot filesystem answer, not a
@@ -315,7 +261,7 @@ Item {
         Column {
             id: voiceIsolationSection
             width: parent.width
-            spacing: Theme.spacingSm
+            spacing: root.dense ? 2 : Theme.spacingSm
             visible: root.fileAudio
 
             // Whether the model is on disk is a one-shot filesystem answer, not a

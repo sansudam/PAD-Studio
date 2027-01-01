@@ -8,25 +8,26 @@
       "id": "main",
       "root": {
         "split": "v",
-        "sizes": [0.6, 0.4],
+        "sizes": [0.62, 0.38],
         "children": [
           {
             "split": "h",
-            "sizes": [0.22, 0.53, 0.25],
+            "sizes": [0.23, 0.44, 0.33],
             "children": [
-              { "panels": [ { "type": "looks" } ], "active": 0 },
+              { "panels": [ { "type": "scopes" } ], "active": 0 },
               { "panels": [ { "type": "preview" } ], "active": 0 },
-              { "panels": [ { "type": "scopes" } ], "active": 0 }
+              {
+                "panels": [
+                  { "type": "color" },
+                  { "type": "looks" },
+                  { "type": "properties.effects" },
+                  { "type": "properties" }
+                ],
+                "active": 0
+              }
             ]
           },
-          {
-            "split": "h",
-            "sizes": [0.45, 0.55],
-            "children": [
-              { "panels": [ { "type": "color" }, { "type": "properties.effects" } ], "active": 0 },
-              { "panels": [ { "type": "timeline" } ], "active": 0 }
-            ]
-          }
+          { "panels": [ { "type": "timeline" } ], "active": 0 }
         ]
       }
     }

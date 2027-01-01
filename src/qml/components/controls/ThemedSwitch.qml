@@ -10,6 +10,18 @@ Switch {
     id: root
 
     property string tooltip: ""
+    property color neonColor: "transparent"
+    readonly property bool _hasNeon: neonColor.a > 0
+    readonly property color _effectiveNeon: {
+        if (_hasNeon)
+            return neonColor
+        const palette = ["#F5B942", "#60A5FA", "#34D399", "#C084FC", "#F472B6",
+                         "#22D3EE", "#FB923C", "#A3E635", "#2DD4BF", "#818CF8", "#FBBF24"]
+        let h = 0
+        for (let i = 0; i < text.length; ++i)
+            h = (h * 31 + text.charCodeAt(i)) | 0
+        return palette[Math.abs(h) % palette.length]
+    }
 
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSizeXs
@@ -41,11 +53,15 @@ Switch {
         fallback: Component {
             Rectangle {
                 radius: Theme.c.themedSwitch.trackRadius
-                color: root.checked ? Theme.c.themedSwitch.trackBackgroundChecked
-                                    : Theme.c.themedSwitch.trackBackground
+                color: root._hasNeon
+                       ? (root.checked ? Qt.alpha(root.neonColor, 0.45) : Qt.alpha(root.neonColor, 0.10))
+                       : (root.checked ? Theme.c.themedSwitch.trackBackgroundChecked
+                                       : Theme.c.themedSwitch.trackBackground)
                 border.width: Theme.c.themedSwitch.trackBorderWidth
-                border.color: root.checked ? Theme.c.themedSwitch.trackBorderChecked
-                                           : Theme.c.themedSwitch.trackBorder
+                border.color: root._hasNeon
+                              ? (root.checked ? root.neonColor : Qt.alpha(root.neonColor, 0.48))
+                              : (root.checked ? Theme.c.themedSwitch.trackBorderChecked
+                                              : Theme.c.themedSwitch.trackBorder)
                 opacity: root.enabled ? 1 : 0.5
 
                 Behavior on color {
@@ -59,7 +75,7 @@ Switch {
                     width: parent.height - 4
                     height: width
                     radius: Theme.c.themedSwitch.handleRadius
-                    color: Theme.c.themedSwitch.handleBackground
+                    color: root._hasNeon && root.checked ? root.neonColor : Theme.c.themedSwitch.handleBackground
                     scale: root.down ? 0.9 : 1.0
 
                     // Travel across the track is on-screen movement, not an entrance:
@@ -88,7 +104,8 @@ Switch {
     contentItem: Text {
         text: root.text
         font: root.font
-        color: Theme.c.themedSwitch.foreground
+        color: root.text.length > 0 ? Qt.lighter(root._effectiveNeon, root.checked ? 1.25 : 1.15)
+                                    : Theme.c.themedSwitch.foreground
         opacity: root.enabled ? 1 : 0.5
         verticalAlignment: Text.AlignVCenter
         leftPadding: root.indicator.width + root.spacing

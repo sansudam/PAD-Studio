@@ -58,6 +58,12 @@ Item {
         return best
     }
 
+    function holdsInspector(node) {
+        if (node.split !== undefined)
+            return false
+        return node.panels.some(entry => entry.type === "properties")
+    }
+
     function makeContent(node, path, parent) {
         if (node.split === undefined)
             return slotC.createObject(parent, { node: node, pool: root.pool })
@@ -79,6 +85,7 @@ Item {
                 fill: i === fill,
                 leaf: child.split === undefined,
                 holdsPreview: root.holdsPreview(child),
+                holdsInspector: root.holdsInspector(child),
                 minPx: root.minPx(child, horizontal)
             })
             split.addItem(cell)

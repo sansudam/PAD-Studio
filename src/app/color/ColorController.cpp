@@ -6,18 +6,28 @@
 #include "app/mcp/McpDetail.h"
 #include "core/effects/Effect.h"
 #include "core/project/Project.h"
+#include "core/storage/StorageManager.h"
 #include "engine/color/CubeLut.h"
+#include "engine/decode/probe/MediaProbe.h"
 #include "engine/gpu/effects/LookupTextures.h"
 #include "engine/packages/effects/EffectCatalog.h"
 #include "engine/packages/looks/LookCatalog.h"
 #include "engine/packages/looks/LookImport.h"
+#include "engine/platform/AndroidUri.h"
 #include "playback/PlaybackEngine.h"
 
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
 #include <QSet>
 #include <QStringList>
 #include <QtConcurrent>
 
 #include <cmath>
+#include <memory>
 #include <optional>
 
 namespace {
@@ -591,35 +601,314 @@ void ColorController::resetAll()
     resetParams({}, tr("Reset grade"));
 }
 
+void ColorController::applyCstPreset(const QString &presetId)
+{
+    if (m_sourceClipId.isEmpty() || presetId.isEmpty())
+        return;
+
+    int inSpace = m_target.param(QStringLiteral("cstInputSpace")).toInt();
+    int inGamma = m_target.param(QStringLiteral("cstInputGamma")).toInt();
+    int outSpace = 0;  // Rec.709
+    int outGamma = 0;  // Gamma 2.4
+    int toneMap = 0;   // DaVinci-style
+    int gamutMap = 2;  // Luminance-Preserving
+    double maxNits = 1000.0;
+    QString label = tr("Apply CST preset");
+
+    if (presetId == QLatin1String("rec709")) {
+        inSpace = 0; inGamma = 0; outSpace = 0; outGamma = 0;
+        label = tr("CST: Standard Rec.709");
+    } else if (presetId == QLatin1String("dlog")) {
+        inSpace = 9; inGamma = 12; outSpace = 0; outGamma = 0;
+        label = tr("CST: DJI D-Log to Rec.709");
+    } else if (presetId == QLatin1String("dlogm")) {
+        inSpace = 10; inGamma = 13; outSpace = 0; outGamma = 0;
+        label = tr("CST: DJI D-Log M to Rec.709");
+    } else if (presetId == QLatin1String("dgamut")) {
+        inSpace = 9; inGamma = 0; outSpace = 0; outGamma = 0;
+        label = tr("CST: DJI D-Gamut to Rec.709");
+    } else if (presetId == QLatin1String("slog2")) {
+        inSpace = 11; inGamma = 14; outSpace = 0; outGamma = 0;
+        label = tr("CST: Sony S-Log2 to Rec.709");
+    } else if (presetId == QLatin1String("slog3")) {
+        inSpace = 6; inGamma = 7; outSpace = 0; outGamma = 0;
+        label = tr("CST: Sony S-Log3 to Rec.709");
+    } else if (presetId == QLatin1String("clog")) {
+        inSpace = 7; inGamma = 15; outSpace = 0; outGamma = 0;
+        label = tr("CST: Canon C-Log to Rec.709");
+    } else if (presetId == QLatin1String("clog2")) {
+        inSpace = 7; inGamma = 8; outSpace = 0; outGamma = 0;
+        label = tr("CST: Canon C-Log2 to Rec.709");
+    } else if (presetId == QLatin1String("clog3")) {
+        inSpace = 7; inGamma = 9; outSpace = 0; outGamma = 0;
+        label = tr("CST: Canon C-Log3 to Rec.709");
+    } else if (presetId == QLatin1String("vlog")) {
+        inSpace = 12; inGamma = 16; outSpace = 0; outGamma = 0;
+        label = tr("CST: Panasonic V-Log to Rec.709");
+    } else if (presetId == QLatin1String("logc3")) {
+        inSpace = 5; inGamma = 5; outSpace = 0; outGamma = 0;
+        label = tr("CST: ARRI LogC to Rec.709");
+    } else if (presetId == QLatin1String("bmd5")) {
+        inSpace = 8; inGamma = 10; outSpace = 0; outGamma = 0;
+        label = tr("CST: Blackmagic Film to Rec.709");
+    } else if (presetId == QLatin1String("hdr_pq")) {
+        outSpace = 1; outGamma = 4; maxNits = 1000.0;
+        label = tr("CST: HDR PQ Output");
+    } else if (presetId == QLatin1String("hdr_hlg")) {
+        outSpace = 1; outGamma = 5; maxNits = 1000.0;
+        label = tr("CST: HDR HLG Output");
+    } else {
+        return;
+    }
+
+    beginEdit(label);
+    writeParam(QStringLiteral("cstEnabled"), 1.0);
+    writeParam(QStringLiteral("cstBypass"), 0.0);
+    writeParam(QStringLiteral("cstInputSpace"), double(inSpace));
+    writeParam(QStringLiteral("cstInputGamma"), double(inGamma));
+    writeParam(QStringLiteral("cstOutputSpace"), double(outSpace));
+    writeParam(QStringLiteral("cstOutputGamma"), double(outGamma));
+    writeParam(QStringLiteral("cstToneMap"), double(toneMap));
+    writeParam(QStringLiteral("cstGamutMap"), double(gamutMap));
+    writeParam(QStringLiteral("cstMaxNits"), maxNits);
+    commitEdit();
+}
+
+QVariantMap ColorController::suggestCstFromMetadata() const
+{
+    QVariantMap out;
+    out.insert(QStringLiteral("detected"), false);
+    out.insert(QStringLiteral("inputSpace"), -1);
+    out.insert(QStringLiteral("inputGamma"), -1);
+    out.insert(QStringLiteral("summary"), QString());
+
+    int t = -1;
+    int c = -1;
+    if (!locate(m_sourceClipId, &t, &c))
+        return out;
+    const drift::Clip &clip = m_app->m_project.tracks().at(t).clips.at(c);
+    if (clip.type != drift::ClipType::Video && clip.type != drift::ClipType::Image)
+        return out;
+
+    QString path = clip.path;
+    if (!clip.assetId.isEmpty()) {
+        if (const drift::MediaAsset *asset = m_app->m_project.asset(clip.assetId)) {
+            if (!asset->path.isEmpty())
+                path = asset->path;
+        }
+    }
+    if (path.isEmpty())
+        return out;
+
+    const QFileInfo fi(path);
+    if (!fi.exists())
+        return out;
+
+    const QString cacheKey = QStringLiteral("%1|%2|%3")
+                                 .arg(fi.absoluteFilePath())
+                                 .arg(fi.size())
+                                 .arg(fi.lastModified().toMSecsSinceEpoch());
+    if (m_cstMetaCache.contains(cacheKey))
+        return m_cstMetaCache.value(cacheKey);
+
+    const MediaInfo info = MediaProbe::probe(path);
+    if (info.ok) {
+        for (const StreamInfo &s : info.streams) {
+            if (s.type != StreamInfo::Type::Video || s.attachedPicture)
+                continue;
+            const QString pri = s.colorPrimaries.toLower();
+            const QString trc = s.colorTransfer.toLower();
+            int inSpace = -1;
+            int inGamma = -1;
+            QStringList parts;
+
+            if (pri == QLatin1String("bt709")) {
+                inSpace = 0;
+                parts.append(QStringLiteral("Rec.709"));
+            } else if (pri == QLatin1String("bt2020")) {
+                inSpace = 1;
+                parts.append(QStringLiteral("Rec.2020"));
+            } else if (pri == QLatin1String("smpte431") || pri == QLatin1String("smpte432")) {
+                inSpace = 2;
+                parts.append(QStringLiteral("DCI-P3"));
+            } else if (!pri.isEmpty()) {
+                parts.append(s.colorPrimaries);
+            }
+
+            if (trc == QLatin1String("bt709")) {
+                inGamma = 0;
+                parts.append(QStringLiteral("Rec.709"));
+            } else if (trc == QLatin1String("gamma22") || trc == QLatin1String("bt470m")) {
+                inGamma = 2;
+                parts.append(QStringLiteral("Gamma 2.2"));
+            } else if (trc == QLatin1String("gamma28") || trc == QLatin1String("bt470bg")) {
+                inGamma = 1;
+                parts.append(QStringLiteral("Gamma 2.4"));
+            } else if (trc == QLatin1String("iec61966-2-1")) {
+                inGamma = 3;
+                parts.append(QStringLiteral("sRGB"));
+            } else if (trc == QLatin1String("smpte2084")) {
+                parts.append(QStringLiteral("HDR PQ (ST 2084)"));
+            } else if (trc == QLatin1String("arib-std-b67")) {
+                parts.append(QStringLiteral("HDR HLG"));
+            } else if (!trc.isEmpty()) {
+                parts.append(s.colorTransfer);
+            }
+
+            if (inSpace >= 0 || inGamma >= 0 || !parts.isEmpty()) {
+                out.insert(QStringLiteral("detected"), inSpace >= 0 || inGamma >= 0);
+                out.insert(QStringLiteral("inputSpace"), inSpace);
+                out.insert(QStringLiteral("inputGamma"), inGamma);
+                out.insert(QStringLiteral("summary"), parts.join(QStringLiteral(" / ")));
+            }
+            break;
+        }
+    }
+
+    if (m_cstMetaCache.size() > 128)
+        m_cstMetaCache.clear();
+    m_cstMetaCache.insert(cacheKey, out);
+    return out;
+}
+
 // ---- Looks -------------------------------------------------------------------------------
+
+namespace {
+QString stageLutUrlIfNeeded(const QUrl &url, QString *errorOut, QStringList *tempFiles)
+{
+    if (url.isLocalFile())
+        return url.toLocalFile();
+#ifdef Q_OS_ANDROID
+    if (AndroidUri::isContentUri(url)) {
+        std::unique_ptr<QFile> src = AndroidUri::openForRead(url);
+        if (!src) {
+            if (errorOut)
+                *errorOut = QObject::tr("Could not read selected file from storage");
+            return {};
+        }
+        const QString dir = drift::storage::ensureDir(drift::storage::Location::Staged);
+        if (dir.isEmpty()) {
+            if (errorOut)
+                *errorOut = QObject::tr("Could not prepare temporary staging folder");
+            return {};
+        }
+        QString name = AndroidUri::displayName(url).trimmed();
+        name.replace(QLatin1Char('/'), QLatin1Char('_'));
+        name.replace(QLatin1Char('\\'), QLatin1Char('_'));
+        if (name.isEmpty())
+            name = QStringLiteral("imported.cube");
+        const QByteArray key = QCryptographicHash::hash(url.toString(QUrl::FullyEncoded).toUtf8(),
+                                                        QCryptographicHash::Sha1);
+        const QString staged = dir + QStringLiteral("/lut-") + QString::fromLatin1(key.left(6).toHex())
+                               + QLatin1Char('-') + name;
+        QFile dst(staged);
+        if (!dst.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            if (errorOut)
+                *errorOut = QObject::tr("Could not stage %1 for import").arg(name);
+            return {};
+        }
+        constexpr qint64 kChunk = 256 * 1024;
+        qint64 total = 0;
+        constexpr qint64 kMaxLutBytes = 32LL * 1024 * 1024;
+        for (;;) {
+            const QByteArray chunk = src->read(kChunk);
+            if (chunk.isEmpty())
+                break;
+            total += chunk.size();
+            if (total > kMaxLutBytes) {
+                dst.remove();
+                if (errorOut)
+                    *errorOut = QObject::tr("%1 is larger than 32 MiB").arg(name);
+                return {};
+            }
+            if (dst.write(chunk) != chunk.size()) {
+                dst.remove();
+                if (errorOut)
+                    *errorOut = QObject::tr("Could not write temporary copy of %1").arg(name);
+                return {};
+            }
+        }
+        dst.close();
+        if (tempFiles)
+            tempFiles->append(staged);
+        return staged;
+    }
+#else
+    Q_UNUSED(tempFiles);
+#endif
+    if (errorOut)
+        *errorOut = QObject::tr("Unsupported file location: %1").arg(url.toString());
+    return {};
+}
+} // namespace
 
 void ColorController::importLooks(const QList<QUrl> &urls)
 {
     QStringList paths;
+    QStringList tempFiles;
+    QStringList preErrors;
     for (const QUrl &url : urls) {
-        if (url.isLocalFile())
-            paths.append(url.toLocalFile());
+        QString err;
+        const QString local = stageLutUrlIfNeeded(url, &err, &tempFiles);
+        if (local.isEmpty()) {
+            if (!err.isEmpty())
+                preErrors << err;
+            continue;
+        }
+        if (QFileInfo(local).suffix().compare(QStringLiteral("cube"), Qt::CaseInsensitive) != 0) {
+            preErrors << tr("%1: unsupported format (expected .cube)").arg(QFileInfo(local).fileName());
+            continue;
+        }
+        paths.append(local);
     }
-    if (paths.isEmpty())
+
+    drift::LookImportResult result;
+    if (!paths.isEmpty())
+        result = drift::importCubeFiles(paths);
+    for (const QString &tmp : tempFiles)
+        QFile::remove(tmp);
+
+    const QStringList allErrors = preErrors + result.errors;
+    const int imported = result.importedIds.size();
+    const int failed = allErrors.size();
+
+    if (imported > 0) {
+        drift::reloadLookCatalog();
+        rebuildLooks();
+        requestThumbnails();
+    }
+
+    if (imported == 0 && failed == 0)
         return;
 
-    const drift::LookImportResult result = drift::importCubeFiles(paths);
-    drift::reloadLookCatalog();
-    rebuildLooks();
-    const int imported = result.importedIds.size();
-    const int failed = result.errors.size();
-    if (failed == 0)
-        m_app->setLastMessage(tr("Imported %n LUT(s)", "", imported), QStringLiteral("success"));
-    else
-        m_app->setLastMessage(tr("Imported %n LUT(s), %1 failed", "", imported).arg(failed),
+    if (failed == 0) {
+        m_app->setLastMessage(tr("Imported %n LUT(s) to My LUTs", "", imported), QStringLiteral("success"));
+    } else if (imported == 0) {
+        m_app->setLastMessage(tr("LUT import failed: %1").arg(allErrors.first()), QStringLiteral("error"));
+    } else {
+        m_app->setLastMessage(tr("Imported %n LUT(s), %1 failed (%2)", "", imported)
+                                  .arg(failed)
+                                  .arg(allErrors.first()),
                               QStringLiteral("warning"));
+    }
 }
 
 Expected<QString> ColorController::importLookFile(const QString &path)
 {
-    const drift::LookImportResult result = drift::importCubeFiles({path});
+    QStringList tempFiles;
+    QString stageErr;
+    const QUrl url = path.startsWith(QLatin1String("content://"), Qt::CaseInsensitive)
+                         ? QUrl(path)
+                         : QUrl::fromLocalFile(path);
+    const QString local = stageLutUrlIfNeeded(url, &stageErr, &tempFiles);
+    if (local.isEmpty())
+        return std::unexpected(stageErr.isEmpty() ? tr("Could not read that LUT") : stageErr);
+    const drift::LookImportResult result = drift::importCubeFiles({local});
+    for (const QString &tmp : tempFiles)
+        QFile::remove(tmp);
     drift::reloadLookCatalog();
     rebuildLooks();
+    requestThumbnails();
     if (result.importedIds.isEmpty())
         return std::unexpected(result.errors.value(0, tr("Could not import that LUT")));
     return result.importedIds.first();

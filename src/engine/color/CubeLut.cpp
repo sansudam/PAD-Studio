@@ -151,7 +151,7 @@ Expected<CubeLut> parseCube(const QByteArray &data)
     const QByteArray body = data.startsWith("\xEF\xBB\xBF") ? data.mid(3) : data;
     for (const QByteArray &rawLine : body.split('\n')) {
         QString line = QString::fromUtf8(rawLine).trimmed();
-        if (!line.startsWith(QLatin1String("TITLE"))) {
+        if (!line.toUpper().startsWith(QLatin1String("TITLE"))) {
             const qsizetype comment = line.indexOf(QLatin1Char('#'));
             if (comment >= 0)
                 line = line.left(comment).trimmed();
@@ -161,7 +161,7 @@ Expected<CubeLut> parseCube(const QByteArray &data)
 
         if (line.at(0).isLetter()) {
             const QStringList tokens = line.simplified().split(QLatin1Char(' '));
-            const QString &keyword = tokens.first();
+            const QString keyword = tokens.first().toUpper();
             if (keyword == QLatin1String("TITLE")) {
                 const qsizetype open = line.indexOf(QLatin1Char('"'));
                 const qsizetype close = line.lastIndexOf(QLatin1Char('"'));

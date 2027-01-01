@@ -80,27 +80,36 @@ PanelFrame {
     Component.onDestruction: colorState.thumbnailsActive = false
     onTargetChanged: if (shown) colorState.requestThumbnails()
 
+    Connections {
+        target: root.colorState
+        function onLooksChanged() {
+            if (root.shown)
+                root.colorState.requestThumbnails()
+        }
+    }
+
     AssetsPanelHeader {
         id: header
         width: parent.width
-        height: Theme.panelHeaderHeight
-        title: qsTr("Looks")
+        height: 0
+        visible: false
+        title: qsTr("LUTs / Looks")
     }
 
     readonly property bool nothingInstalled: colorState.looks.length <= 1
 
     Column {
         id: top
-        anchors.top: header.bottom
+        anchors.top: parent.top
+        anchors.topMargin: 6
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: 0
+        spacing: 4
 
-        AssetSearchBar {
-            id: search
-            placeholderText: qsTr("Search LUTs")
-            historyKey: "looks"
-            onTextChanged: root.query = text
+        Row {
+            width: parent.width - 16
+            x: 8
+            spacing: 6
 
             SearchAnchor {
                 searchId: "color-import-looks"
@@ -108,19 +117,26 @@ PanelFrame {
                 keywords: "import cube lut look"
                 target: importLooksButton
             }
-            IconButton {
+            ThemedButton {
                 id: importLooksButton
+                anchors.verticalCenter: parent.verticalCenter
+                height: 28
+                variant: "secondary"
+                neonColor: "#34D399"
                 glyph: Theme.icons.download
-                variant: "ghost"
-                buttonSize: Theme.controlHeight
-                tooltip: qsTr("Import .cube LUTs")
+                text: qsTr("Import LUT")
+                tooltip: qsTr("Import third-party .cube (1D or 3D) LUT files")
                 onClicked: root.importLooks()
             }
-        }
 
-        Item {
-            width: 1
-            height: Theme.spacingSm
+            AssetSearchBar {
+                id: search
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(80, parent.width - importLooksButton.width - parent.spacing)
+                placeholderText: qsTr("Search LUTs")
+                historyKey: "looks"
+                onTextChanged: root.query = text
+            }
         }
 
         AssetCategoryChips {
@@ -132,13 +148,8 @@ PanelFrame {
             onCategoryActivated: categoryId => grid.scrollToSection(categoryId)
         }
 
-        Item {
-            width: 1
-            height: Theme.spacingSm
-        }
-
         ThemedChip {
-            x: Theme.pagePadding
+            x: 8
             visible: root.hasTarget && root.lookMissing
             selected: false
             variant: "outline"
@@ -146,10 +157,11 @@ PanelFrame {
         }
 
         GradeSlider {
-            x: Theme.pagePadding
-            width: parent.width - Theme.pagePadding * 2
+            x: 8
+            width: parent.width - 16
+            compact: true
             enabled: root.hasTarget && root.currentLook !== ""
-            label: qsTr("LUT Intensity")
+            label: qsTr("Intensity")
             from: 0
             to: 1
             defaultValue: 1
@@ -248,6 +260,21 @@ PanelFrame {
                     anchors.margins: 3
                     tabId: "looks"
                     itemId: card.modelData.id
+                }
+
+                IconButton {
+                    visible: !!card.modelData.userInstalled
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 2
+                    buttonSize: 22
+                    iconSize: 13
+                    glyph: Theme.icons.ellipsis
+                    tooltip: qsTr("Manage LUT (Rename / Remove)")
+                    onClicked: {
+                        root.menuLook = card.modelData
+                        lookMenu.popup()
+                    }
                 }
             }
 

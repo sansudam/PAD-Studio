@@ -6,6 +6,7 @@ import QtQuick.Window
 // attention — the dialog itself never opens on its own (see UpdateDialog).
 Item {
     id: extrasButton
+    property bool compact: false
     implicitWidth: extrasBtn.implicitWidth
     implicitHeight: extrasBtn.implicitHeight
     width: implicitWidth
@@ -30,7 +31,7 @@ Item {
         anchors.fill: parent
         glyph: Theme.icons.puzzle
         variant: "ghost"
-        text: qsTr("Extras")
+        text: extrasButton.compact ? "" : qsTr("Extras")
         tooltip: extrasButton.attention
                  ? qsTr("Recommended packs and updates")
                  : qsTr("Extras")

@@ -13,7 +13,8 @@ PanelFrame {
     // timeline-facing state (subtitle lane, keyframe lane) to the full panel.
     property string lockedTab: ""
     readonly property bool locked: lockedTab !== ""
-    readonly property bool railHidden: sheetMode || locked
+    readonly property bool resolveMode: !sheetMode && !locked
+    readonly property bool railHidden: sheetMode || locked || resolveMode
     readonly property bool tabApplies: !locked || tabVisible(lockedTab)
     border.color: Theme.c.propertiesPanel.border
     border.width: sheetMode ? 0 : Theme.c.propertiesPanel.borderWidth
@@ -61,6 +62,14 @@ PanelFrame {
     // they need in `tabs` below.
     readonly property list<string> caps: hasSelection ? root.clipData.caps : []
 
+    // Real source asset metadata for the File tab (empty when the clip has no bin asset).
+    readonly property var sourceAsset: {
+        Reactive.dependsOn(clipDataRevision)
+        if (!root.hasSelection || root.clipData.assetIndex < 0)
+            return null
+        return EditorState.assetLibrary.assetAt(root.clipData.assetIndex)
+    }
+
     // Inspector view state that outlives the tab being unloaded.
     QtObject {
         id: inspectorUi
@@ -70,10 +79,121 @@ PanelFrame {
         property var textExpandedLayerIds: ({})
         property real contentFieldHeight: 96
         property var shapeExpandedLayerIds: ({})
+        property bool transformExpanded: true
+        property bool compositeExpanded: true
+        property bool speedExpanded: false
+        property bool stabilizeExpanded: false
+        property bool audioExpanded: true
+        property bool audioFxExpanded: false
+        property bool effectsExpanded: true
+        property bool masksExpanded: false
+        property bool fileInfoExpanded: true
+        property bool generalDetailsExpanded: true
     }
 
+    // Active DaVinci Resolve top tab id (used only when resolveMode is true).
+    property string resolveTab: "video"
+    readonly property bool showingResolveTab: root.resolveMode && root.resolveTab !== ""
+
     property int activeTab: locked ? tabIndexOf(lockedTab) : 0
-    readonly property string currentTabId: tabs[activeTab].id
+    readonly property string currentTabId: root.showingResolveTab ? root.resolveTab : tabs[activeTab].id
+
+    // Primary DaVinci Resolve tabs shown across the top of the right-side Inspector.
+    readonly property var resolveTabs: [
+        { id: "video", label: qsTr("Video"), icon: Theme.icons.film },
+        { id: "audio", label: qsTr("Audio"), icon: Theme.icons.music },
+        { id: "effects", label: qsTr("Effects"), icon: Theme.icons.wand },
+        { id: "transition", label: qsTr("Transition"), icon: Theme.icons.chevronsRight },
+        { id: "image", label: qsTr("Image"), icon: Theme.icons.image },
+        { id: "file", label: qsTr("File"), icon: Theme.icons.fileText }
+    ]
+
+    readonly property bool hasVideoCaps: root.tabVisible("transform") || root.tabVisible("blending")
+                                         || root.tabVisible("speed") || root.tabVisible("stabilize")
+    readonly property bool hasAudioCaps: root.tabVisible("audio") || root.tabVisible("audioEffects")
+    readonly property bool hasEffectsCaps: root.tabVisible("effects") || root.tabVisible("masks")
+
+    function resolveTabVisible(id) {
+        switch (id) {
+        case "video": return root.clipKind !== "image" && root.hasVideoCaps
+        case "audio": return root.hasAudioCaps
+        case "effects": return root.hasEffectsCaps
+        case "transition": return root.tabVisible("transition") || root.hasTransitionSelection
+        case "image": return root.clipKind === "image"
+        case "file": return root.hasSelection
+        }
+        return false
+    }
+
+    // Specialized Drift tabs that stay available alongside the 6 primary Resolve tabs.
+    function isExtraResolveTab(tabId) {
+        return tabId !== "general" && tabId !== "transform" && tabId !== "blending"
+               && tabId !== "speed" && tabId !== "stabilize" && tabId !== "audio"
+               && tabId !== "audioEffects" && tabId !== "effects" && tabId !== "masks"
+               && tabId !== "transition"
+    }
+
+    function activateResolveTab(id) {
+        root.resolveTab = id
+        const fallback = tabIndexOf(id === "file" ? "general"
+                                   : id === "video" ? "transform"
+                                   : id === "image" ? "transform"
+                                   : id)
+        if (fallback >= 0)
+            root.activeTab = fallback
+    }
+
+    function preferredResolveTab() {
+        if (root.hasTransitionSelection)
+            return "transition"
+        if (!root.hasSelection)
+            return "video"
+        if (root.caps.indexOf("adj:audioEffects") >= 0)
+            return "audio"
+        if (root.caps.indexOf("adj:videoEffects") >= 0 || root.caps.indexOf("adj:mask") >= 0) {
+            if (root.caps.indexOf("adj:mask") >= 0)
+                inspectorUi.masksExpanded = true
+            return "effects"
+        }
+        if (root.caps.indexOf("adj:transform") >= 0)
+            return "video"
+        if (root.clipKind === "audio")
+            return "audio"
+        if (root.clipKind === "image")
+            return "image"
+        // Specialized clip types keep their dedicated tab immediately open while
+        // Video / Effects / File remain one tap away across the top.
+        for (let i = 0; i < root.tabs.length; ++i) {
+            const t = root.tabs[i]
+            if (root.isExtraResolveTab(t.id) && t.id !== "animation" && root.tabVisible(t.id))
+                return ""
+        }
+        if (root.hasVideoCaps)
+            return "video"
+        if (root.hasAudioCaps)
+            return "audio"
+        return "file"
+    }
+
+    function syncResolveTab(force) {
+        if (!root.resolveMode)
+            return
+        if (force || root.resolveTab === "" || !root.resolveTabVisible(root.resolveTab)) {
+            const next = root.preferredResolveTab()
+            if (next !== "") {
+                root.resolveTab = next
+            } else {
+                root.resolveTab = ""
+                for (let i = 0; i < root.tabs.length; ++i) {
+                    const t = root.tabs[i]
+                    if (root.isExtraResolveTab(t.id) && t.id !== "animation" && root.tabVisible(t.id)) {
+                        root.activeTab = i
+                        break
+                    }
+                }
+            }
+        }
+    }
 
     // Kept for SubtitleEditor, which formats cue times through it.
     function formatSeconds(value) {
@@ -86,14 +206,20 @@ PanelFrame {
             root.clipDataRevision++
             root.syncAdjustmentTab()
             root.syncActiveTab()
+            root.syncResolveTab(true)
         }
         function onSelectedClipDataChanged() {
             root.clipDataRevision++
             root.syncActiveTab()
+            root.syncResolveTab(false)
         }
         function onSelectedTransitionDataChanged() {
-            if (root.hasTransitionSelection && !root.locked)
-                root.activeTab = root.transitionTabIndex
+            if (root.hasTransitionSelection && !root.locked) {
+                if (root.resolveMode)
+                    root.resolveTab = "transition"
+                else
+                    root.activeTab = root.transitionTabIndex
+            }
         }
         function onTracksChanged() {
             root.clipDataRevision++
@@ -104,6 +230,8 @@ PanelFrame {
         function onInlineTextEditRequested(trackIndex, clipIndex) {
             if (root.locked || !root.tabVisible("text"))
                 return
+            if (root.resolveMode)
+                root.resolveTab = ""
             root.activeTab = root.textTabIndex
             Qt.callLater(() => {
                 if (textLoader.item)
@@ -117,6 +245,28 @@ PanelFrame {
         if (!request || request.panel !== "properties" || root.locked)
             return
         ShellBridge.panelRequest = null
+        if (root.resolveMode) {
+            const req = request.tab
+            if (req === "general") { root.resolveTab = "file"; return }
+            if (req === "transform" || req === "blending" || req === "speed" || req === "stabilize") {
+                if (req === "speed") inspectorUi.speedExpanded = true
+                if (req === "stabilize") inspectorUi.stabilizeExpanded = true
+                root.resolveTab = root.clipKind === "image" ? "image" : "video"
+                return
+            }
+            if (req === "audio" || req === "audioEffects") {
+                if (req === "audioEffects") inspectorUi.audioFxExpanded = true
+                root.resolveTab = "audio"
+                return
+            }
+            if (req === "effects" || req === "masks") {
+                if (req === "masks") inspectorUi.masksExpanded = true
+                root.resolveTab = "effects"
+                return
+            }
+            if (req === "transition") { root.resolveTab = "transition"; return }
+            root.resolveTab = ""
+        }
         const index = root.tabIndexOf(request.tab)
         if (index >= 0)
             root.activeTab = index
@@ -128,6 +278,7 @@ PanelFrame {
 
     Component.onCompleted: {
         root.syncActiveTab()
+        root.syncResolveTab(true)
         root.applyPanelRequest()
     }
 
@@ -223,7 +374,7 @@ PanelFrame {
     function syncActiveTab() {
         if (root.locked)
             return
-        if (root.hasSelection && !root.tabVisible(root.currentTabId))
+        if (root.hasSelection && !root.tabVisible(root.tabs[root.activeTab].id))
             root.activeTab = 0
     }
 
@@ -456,9 +607,244 @@ PanelFrame {
             color: Theme.c.propertiesPanel.border
         }
 
+        // === Desktop/Tablet: DaVinci Resolve top clip header + horizontal tab bar ===
+        Item {
+            id: resolveHeaderHost
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            visible: root.resolveMode
+            height: visible ? resolveClipBar.height + resolveTabBar.height + 1 : 0
+
+            Rectangle {
+                id: resolveClipBar
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 26
+                color: "transparent"
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    text: (root.hasSelection && root.clipData.name) ? root.clipData.name : qsTr("Untitled clip")
+                    color: Theme.c.propertiesPanel.railLabelActive
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeXs
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: Theme.c.propertiesPanel.borderWidth
+                    color: Theme.c.propertiesPanel.border
+                }
+            }
+
+            Flickable {
+                id: resolveTabBar
+                anchors.top: resolveClipBar.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 40
+                contentWidth: resolveTabRow.width
+                contentHeight: height
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+
+                readonly property int visiblePrimaryCount: {
+                    let count = 0
+                    for (let i = 0; i < root.resolveTabs.length; ++i) {
+                        if (root.resolveTabVisible(root.resolveTabs[i].id))
+                            ++count
+                    }
+                    return Math.max(1, count)
+                }
+
+                function tabAccentColor(id) {
+                    switch (id) {
+                    case "video":        return "#60A5FA" // sky blue
+                    case "audio":        return "#34D399" // emerald
+                    case "effects":      return "#A78BFA" // lavender
+                    case "transition":   return "#38BDF8" // cerulean
+                    case "image":        return "#F472B6" // rose pink
+                    case "file":         return "#F5B942" // gold
+                    case "text":         return "#60A5FA" // sky blue
+                    case "shape":        return "#FB923C" // orange
+                    case "subtitles":    return "#2DD4BF" // teal
+                    case "captions":     return "#C084FC" // purple
+                    case "animation":    return "#22D3EE" // cyan
+                    case "camera":       return "#818CF8" // indigo
+                    case "light":        return "#FBBF24" // amber
+                    case "environment":  return "#A3E635" // lime
+                    case "model3d":      return "#818CF8" // indigo
+                    case "generator":    return "#22D3EE" // cyan
+                    default:             return "#F5B942" // gold
+                    }
+                }
+
+                Row {
+                    id: resolveTabRow
+                    height: resolveTabBar.height
+                    x: 4
+                    width: Math.max(resolveTabBar.width - 8, implicitWidth)
+                    spacing: 4
+
+                    Repeater {
+                        model: root.resolveTabs
+                        delegate: Item {
+                            id: rTab
+                            required property var modelData
+                            readonly property bool tabShown: root.resolveTabVisible(modelData.id)
+                            readonly property bool isActive: root.showingResolveTab && root.resolveTab === modelData.id
+                            readonly property color neonColor: resolveTabBar.tabAccentColor(modelData.id)
+                            visible: tabShown
+                            width: tabShown ? Math.max(46, Math.floor((resolveTabBar.width - 8 - 4 * Math.max(0, resolveTabBar.visiblePrimaryCount - 1)) / resolveTabBar.visiblePrimaryCount)) : 0
+                            height: resolveTabBar.height
+
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.topMargin: 4
+                                anchors.bottomMargin: 4
+                                radius: Theme.radiusSm
+                                color: rTab.isActive
+                                       ? Qt.lighter(Theme.panelAccent, 1.45)
+                                       : (rTabMouse.containsMouse
+                                          ? Qt.lighter(Theme.panelAccent, 1.25)
+                                          : Theme.panelAccent)
+                                border.width: rTab.isActive ? 1.5 : 1
+                                border.color: rTab.isActive
+                                              ? Qt.lighter(Theme.panelBorder, 2.2)
+                                              : (rTabMouse.containsMouse
+                                                 ? Qt.lighter(Theme.panelBorder, 1.65)
+                                                 : Qt.lighter(Theme.panelBorder, 1.25))
+                            }
+
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 1
+
+                                IconGlyph {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    glyph: rTab.modelData.icon
+                                    iconSize: Theme.iconSizeSm
+                                    iconColor: Qt.lighter(rTab.neonColor, rTab.isActive ? 1.15 : 1.05)
+                                }
+
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: rTab.modelData.label
+                                    color: rTab.isActive
+                                           ? Qt.lighter(rTab.neonColor, 1.25)
+                                           : Qt.lighter(rTab.neonColor, 1.15)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: rTab.isActive ? Font.DemiBold : Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                id: rTabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.activateResolveTab(rTab.modelData.id)
+                            }
+                        }
+                    }
+
+                    // Extra context-aware Drift tabs (Text, Shape, Subtitles, 3D Model, etc.)
+                    Repeater {
+                        model: root.tabs
+                        delegate: Item {
+                            id: eTab
+                            required property int index
+                            required property var modelData
+                            readonly property bool tabShown: root.isExtraResolveTab(modelData.id) && root.tabVisible(modelData.id)
+                            readonly property bool isActive: !root.showingResolveTab && root.activeTab === index
+                            readonly property color neonColor: resolveTabBar.tabAccentColor(modelData.id)
+                            visible: tabShown
+                            width: tabShown ? Math.max(54, eTabLabel.implicitWidth + Theme.spacingMd * 2) : 0
+                            height: resolveTabBar.height
+
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.topMargin: 4
+                                anchors.bottomMargin: 4
+                                radius: Theme.radiusSm
+                                color: eTab.isActive
+                                       ? Qt.lighter(Theme.panelAccent, 1.45)
+                                       : (eTabMouse.containsMouse
+                                          ? Qt.lighter(Theme.panelAccent, 1.25)
+                                          : Theme.panelAccent)
+                                border.width: eTab.isActive ? 1.5 : 1
+                                border.color: eTab.isActive
+                                              ? Qt.lighter(Theme.panelBorder, 2.2)
+                                              : (eTabMouse.containsMouse
+                                                 ? Qt.lighter(Theme.panelBorder, 1.65)
+                                                 : Qt.lighter(Theme.panelBorder, 1.25))
+                            }
+
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 1
+
+                                IconGlyph {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    glyph: eTab.modelData.icon
+                                    iconSize: Theme.iconSizeSm
+                                    iconColor: Qt.lighter(eTab.neonColor, eTab.isActive ? 1.15 : 1.05)
+                                }
+
+                                Text {
+                                    id: eTabLabel
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: eTab.modelData.label
+                                    color: eTab.isActive
+                                           ? Qt.lighter(eTab.neonColor, 1.25)
+                                           : Qt.lighter(eTab.neonColor, 1.15)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: eTab.isActive ? Font.DemiBold : Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                id: eTabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.resolveTab = ""
+                                    root.activeTab = eTab.index
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Theme.c.propertiesPanel.borderWidth
+                color: Theme.c.propertiesPanel.border
+            }
+        }
+
         PropertiesSuggestionStrip {
             id: suggestionStrip
-            anchors.top: tabStripHost.bottom
+            anchors.top: root.resolveMode ? resolveHeaderHost.bottom : tabStripHost.bottom
             anchors.left: railDivider.right
             anchors.right: parent.right
             anchors.margins: visible ? Theme.spacingMd : 0
@@ -509,23 +895,307 @@ PanelFrame {
 
             Column {
                 id: tabColumn
-                x: Theme.pagePadding
-                width: parent.width - Theme.pagePadding * 2
-                // Sections need to read apart on a phone, where the whole pane is
-                // about two of them tall.
-                spacing: root.sheetMode ? Theme.spacing2xl : Theme.spacingXl
-                topPadding: root.sheetMode ? Theme.spacing2xl : Theme.pagePadding
+                x: root.resolveMode ? 8 : Theme.pagePadding
+                width: parent.width - (root.resolveMode ? 16 : Theme.pagePadding * 2)
+                // Separated neon section pills look crisp with 4px breathing room.
+                spacing: root.sheetMode ? Theme.spacing2xl : (root.resolveMode ? 4 : Theme.spacingXl)
+                topPadding: root.sheetMode ? Theme.spacing2xl : (root.resolveMode ? 6 : Theme.pagePadding)
 
                 PropertiesInspectorHeading {
-                    visible: !root.sheetMode
+                    visible: !root.sheetMode && !root.showingResolveTab
                     text: root.tabs[root.activeTab].label
+                }
+
+                // === DaVinci Resolve combined tabs (desktop/tablet docked Inspector) ===
+                // VIDEO tab: Transform, Composite, Speed, Stabilization
+                Loader {
+                    width: tabColumn.width
+                    active: root.showingResolveTab && root.resolveTab === "video"
+                    visible: active
+                    sourceComponent: Component {
+                        Column {
+                            width: tabColumn.width
+                            spacing: 4
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#F5B942"
+                                title: qsTr("Transform")
+                                showSeparator: false
+                                visible: root.tabVisible("transform")
+                                expanded: inspectorUi.transformExpanded
+                                onExpandedChanged: inspectorUi.transformExpanded = expanded
+
+                                TransformInspector {
+                                    width: parent.width
+                                    compact: true
+                                    positionLinked: EditorState.positionLinked
+                                    onPositionLinkedChanged: EditorState.positionLinked = positionLinked
+                                }
+                            }
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#22D3EE"
+                                title: qsTr("Composite")
+                                visible: root.tabVisible("blending")
+                                expanded: inspectorUi.compositeExpanded
+                                onExpandedChanged: inspectorUi.compositeExpanded = expanded
+
+                                BlendingInspector { width: parent.width }
+                            }
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#FB923C"
+                                title: qsTr("Speed")
+                                visible: root.tabVisible("speed")
+                                expanded: inspectorUi.speedExpanded
+                                onExpandedChanged: inspectorUi.speedExpanded = expanded
+
+                                SpeedFadeInspector { width: parent.width; compact: true }
+                            }
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#34D399"
+                                title: qsTr("Stabilization")
+                                visible: root.tabVisible("stabilize")
+                                expanded: inspectorUi.stabilizeExpanded
+                                onExpandedChanged: inspectorUi.stabilizeExpanded = expanded
+
+                                StabilizeInspector { width: parent.width; compact: true }
+                            }
+                        }
+                    }
+                }
+
+                // IMAGE tab: Transform, Composite
+                Loader {
+                    width: tabColumn.width
+                    active: root.showingResolveTab && root.resolveTab === "image"
+                    visible: active
+                    sourceComponent: Component {
+                        Column {
+                            width: tabColumn.width
+                            spacing: 4
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#F472B6"
+                                title: qsTr("Transform")
+                                showSeparator: false
+                                visible: root.tabVisible("transform")
+                                expanded: inspectorUi.transformExpanded
+                                onExpandedChanged: inspectorUi.transformExpanded = expanded
+
+                                TransformInspector {
+                                    width: parent.width
+                                    compact: true
+                                    positionLinked: EditorState.positionLinked
+                                    onPositionLinkedChanged: EditorState.positionLinked = positionLinked
+                                }
+                            }
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#22D3EE"
+                                title: qsTr("Composite")
+                                visible: root.tabVisible("blending")
+                                expanded: inspectorUi.compositeExpanded
+                                onExpandedChanged: inspectorUi.compositeExpanded = expanded
+
+                                BlendingInspector { width: parent.width }
+                            }
+                        }
+                    }
+                }
+
+                // AUDIO tab: Audio (Volume, Pan, Fade, Track, Voice/Noise) + Audio Effects / EQ
+                Loader {
+                    width: tabColumn.width
+                    active: root.showingResolveTab && root.resolveTab === "audio"
+                    visible: active
+                    sourceComponent: Component {
+                        Column {
+                            width: tabColumn.width
+                            spacing: 4
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#60A5FA"
+                                title: qsTr("Audio")
+                                showSeparator: false
+                                visible: root.tabVisible("audio")
+                                expanded: inspectorUi.audioExpanded
+                                onExpandedChanged: inspectorUi.audioExpanded = expanded
+
+                                AudioInspector { width: parent.width; compact: true }
+                            }
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#C084FC"
+                                title: qsTr("Audio Effects")
+                                visible: root.tabVisible("audioEffects")
+                                expanded: inspectorUi.audioFxExpanded || root.caps.indexOf("adj:audioEffects") >= 0
+                                onExpandedChanged: inspectorUi.audioFxExpanded = expanded
+
+                                AudioEffectsInspector {
+                                    width: parent.width
+                                    onBrowseAudioEffectsRequested: root.browseAudioEffectsRequested()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // EFFECTS tab: Applied Effects + Masks
+                Loader {
+                    width: tabColumn.width
+                    active: root.showingResolveTab && root.resolveTab === "effects"
+                    visible: active
+                    sourceComponent: Component {
+                        Column {
+                            width: tabColumn.width
+                            spacing: 4
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#A78BFA"
+                                title: qsTr("Effects")
+                                showSeparator: false
+                                visible: root.tabVisible("effects")
+                                expanded: inspectorUi.effectsExpanded
+                                onExpandedChanged: inspectorUi.effectsExpanded = expanded
+
+                                EffectsInspector {
+                                    width: parent.width
+                                    onBrowseEffectsRequested: root.browseEffectsRequested()
+                                    onSaveEffectPresetRequested: function(effectIndex) {
+                                        root.savePresetEffectIndex = effectIndex
+                                        effectPresetNameDialog.openWith(
+                                            effectIndex < 0 ? qsTr("Save effect preset")
+                                                            : qsTr("Save effect as preset"),
+                                            root.hasSelection ? root.clipData.name : "")
+                                    }
+                                }
+                            }
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#A3E635"
+                                title: qsTr("Masks")
+                                visible: root.tabVisible("masks")
+                                expanded: inspectorUi.masksExpanded || root.caps.indexOf("adj:mask") >= 0
+                                onExpandedChanged: inspectorUi.masksExpanded = expanded
+
+                                MasksInspector { width: parent.width }
+                            }
+                        }
+                    }
+                }
+
+                // FILE tab: Real AssetView metadata + GeneralInspector (name, label, crop, trim)
+                Loader {
+                    width: tabColumn.width
+                    active: root.showingResolveTab && root.resolveTab === "file"
+                    visible: active
+                    sourceComponent: Component {
+                        Column {
+                            width: tabColumn.width
+                            spacing: 4
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#2DD4BF"
+                                title: qsTr("File Info")
+                                showSeparator: false
+                                visible: !!root.sourceAsset && root.sourceAsset.id !== ""
+                                expanded: inspectorUi.fileInfoExpanded
+                                onExpandedChanged: inspectorUi.fileInfoExpanded = expanded
+
+                                Column {
+                                    width: parent.width
+                                    spacing: 2
+
+                                    ThemedLabel {
+                                        width: parent.width
+                                        visible: !!root.sourceAsset && root.sourceAsset.name.length > 0
+                                        text: qsTr("File: %1").arg(root.sourceAsset ? root.sourceAsset.name : "")
+                                        elide: Text.ElideMiddle
+                                        size: "xs"
+                                        tone: "default"
+                                    }
+                                    ThemedLabel {
+                                        width: parent.width
+                                        visible: !!root.sourceAsset && root.sourceAsset.width > 0 && root.sourceAsset.height > 0
+                                        text: qsTr("Resolution: %1 × %2")
+                                              .arg(root.sourceAsset ? root.sourceAsset.width : 0)
+                                              .arg(root.sourceAsset ? root.sourceAsset.height : 0)
+                                        size: "xs"
+                                    }
+                                    ThemedLabel {
+                                        width: parent.width
+                                        visible: !!root.sourceAsset && root.sourceAsset.fps > 0
+                                        text: qsTr("Frame rate: %1 fps")
+                                              .arg(root.sourceAsset ? Number(root.sourceAsset.fps).toFixed(2) : "0")
+                                        size: "xs"
+                                    }
+                                    ThemedLabel {
+                                        width: parent.width
+                                        visible: !!root.sourceAsset && root.sourceAsset.sampleRate > 0
+                                        text: qsTr("Sample rate: %1 Hz")
+                                              .arg(root.sourceAsset ? root.sourceAsset.sampleRate : 0)
+                                        size: "xs"
+                                    }
+                                    ThemedLabel {
+                                        width: parent.width
+                                        visible: !!root.sourceAsset && root.sourceAsset.duration.length > 0
+                                        text: qsTr("Duration: %1").arg(root.sourceAsset ? root.sourceAsset.duration : "")
+                                        size: "xs"
+                                    }
+                                    ThemedLabel {
+                                        width: parent.width
+                                        visible: !!root.sourceAsset && root.sourceAsset.path.length > 0
+                                        text: qsTr("Path: %1").arg(root.sourceAsset ? root.sourceAsset.path : "")
+                                        elide: Text.ElideMiddle
+                                        size: "xs"
+                                    }
+                                }
+                            }
+
+                            CollapsibleSection {
+                                width: parent.width
+                                compact: true
+                                accentColor: "#F472B6"
+                                title: qsTr("Clip & Crop")
+                                showSeparator: !!root.sourceAsset && root.sourceAsset.id !== ""
+                                expanded: inspectorUi.generalDetailsExpanded
+                                onExpandedChanged: inspectorUi.generalDetailsExpanded = expanded
+
+                                GeneralInspector { width: parent.width }
+                            }
+                        }
+                    }
                 }
 
                 // Only the open tab is instantiated. Hidden inspectors used to stay alive and
                 // re-read the whole selected clip on every edit; the view state that has to
                 // outlive a tab switch is kept in inspectorUi instead.
                 Loader {
-                    active: root.currentTabId === "general"
+                    active: !root.showingResolveTab && root.currentTabId === "general"
                     visible: active
                     sourceComponent: Component { GeneralInspector { width: tabColumn.width } }
                 }
@@ -552,7 +1222,7 @@ PanelFrame {
                 }
 
                 Loader {
-                    active: root.currentTabId === "transform"
+                    active: !root.showingResolveTab && root.currentTabId === "transform"
                     visible: active
                     sourceComponent: Component {
                         TransformInspector {
@@ -582,7 +1252,7 @@ PanelFrame {
                 }
 
                 Loader {
-                    active: root.currentTabId === "stabilize"
+                    active: !root.showingResolveTab && root.currentTabId === "stabilize"
                     visible: active
                     sourceComponent: Component { StabilizeInspector { width: tabColumn.width } }
                 }
@@ -594,13 +1264,13 @@ PanelFrame {
                 }
 
                 Loader {
-                    active: root.currentTabId === "audio"
+                    active: !root.showingResolveTab && root.currentTabId === "audio"
                     visible: active
                     sourceComponent: Component { AudioInspector { width: tabColumn.width } }
                 }
 
                 Loader {
-                    active: root.currentTabId === "speed"
+                    active: !root.showingResolveTab && root.currentTabId === "speed"
                     visible: active
                     sourceComponent: Component { SpeedFadeInspector { width: tabColumn.width } }
                 }
@@ -614,7 +1284,7 @@ PanelFrame {
                 }
 
                 Loader {
-                    active: root.currentTabId === "blending"
+                    active: !root.showingResolveTab && root.currentTabId === "blending"
                     visible: active
                     sourceComponent: Component { BlendingInspector { width: tabColumn.width } }
                 }
@@ -662,13 +1332,13 @@ PanelFrame {
                 }
 
                 Loader {
-                    active: root.currentTabId === "masks"
+                    active: !root.showingResolveTab && root.currentTabId === "masks"
                     visible: active
                     sourceComponent: Component { MasksInspector { width: tabColumn.width } }
                 }
 
                 Loader {
-                    active: root.currentTabId === "effects"
+                    active: !root.showingResolveTab && root.currentTabId === "effects"
                     visible: active
                     sourceComponent: Component {
                         EffectsInspector {
@@ -686,7 +1356,7 @@ PanelFrame {
                 }
 
                 Loader {
-                    active: root.currentTabId === "audioEffects"
+                    active: !root.showingResolveTab && root.currentTabId === "audioEffects"
                     visible: active
                     sourceComponent: Component {
                         AudioEffectsInspector {

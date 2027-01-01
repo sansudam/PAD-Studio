@@ -52,7 +52,7 @@ Item {
     Column {
         id: contentCol
         width: root.width
-        spacing: Theme.phone ? Theme.spacingMd : Theme.spacingXl
+        spacing: Theme.phone ? Theme.spacingMd : Theme.spacingSm
 
         Text {
             visible: !Theme.phone

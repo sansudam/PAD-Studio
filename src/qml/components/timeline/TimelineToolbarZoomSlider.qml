@@ -8,7 +8,7 @@ ThemedSlider {
     property var panel
 
     label: qsTr("Timeline zoom")
-    width: 112
+    width: panel && panel.width < 1200 ? 72 : 112
     anchors.verticalCenter: parent.verticalCenter
     // Logarithmic mapping so the wide zoom range stays controllable.
     from: 0

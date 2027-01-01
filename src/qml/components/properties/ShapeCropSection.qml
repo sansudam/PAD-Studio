@@ -22,7 +22,9 @@ Column {
         return EditorState.masking.reframe(trackIndex, clipIndex)
     }
 
-    spacing: Theme.spacingSm
+    spacing: 4
+    property color accentColor: "transparent"
+    readonly property bool hasAccent: accentColor.a > 0
 
     Connections {
         target: EditorState
@@ -30,24 +32,49 @@ Column {
         function onTracksChanged() { root.revision++ }
     }
 
-    Text {
-        text: qsTr("Shape")
-        SearchAnchor {
-            searchId: "transform-shape"
-            title: qsTr("Shape")
-            keywords: "crop circle star heart hexagon mask"
-        }
-        color: Theme.c.transformInspector.foregroundMuted
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSizeXs
-        font.weight: Font.Medium
-    }
-
-    ThemedComboBox {
+    Item {
         width: parent.width
-        model: root.shapeLabels
-        currentIndex: Math.max(0, root.shapeIds.indexOf(root.shape))
-        onActivated: index => EditorState.masking.setClipShape(root.trackIndex, root.clipIndex, root.shapeIds[index])
+        height: root.hasAccent ? Math.max(30, shapeInnerRow.implicitHeight + 6) : shapeInnerRow.implicitHeight
+
+        Rectangle {
+            visible: root.hasAccent
+            anchors.fill: parent
+            radius: Theme.radiusSm
+            color: Theme.panelAccent
+            border.width: 1
+            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+        }
+
+        Row {
+            id: shapeInnerRow
+            x: root.hasAccent ? 6 : 0
+            width: parent.width - (root.hasAccent ? 12 : 0)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+
+            Text {
+                width: 52
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Shape")
+                SearchAnchor {
+                    searchId: "transform-shape"
+                    title: qsTr("Shape")
+                    keywords: "crop circle star heart hexagon mask"
+                }
+                color: root.hasAccent ? Qt.lighter(root.accentColor, 1.2)
+                                      : Theme.c.transformInspector.foregroundMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeXs
+                font.weight: Font.Medium
+            }
+
+            ThemedComboBox {
+                width: Math.max(80, parent.width - 56)
+                model: root.shapeLabels
+                currentIndex: Math.max(0, root.shapeIds.indexOf(root.shape))
+                onActivated: index => EditorState.masking.setClipShape(root.trackIndex, root.clipIndex, root.shapeIds[index])
+            }
+        }
     }
 
     Column {

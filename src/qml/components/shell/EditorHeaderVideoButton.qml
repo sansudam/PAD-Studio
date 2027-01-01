@@ -4,6 +4,7 @@ import Drift
 Item {
     id: videoButton
 
+    property bool compact: false
     property bool dialogShown: false
 
     signal bakesRequested()
@@ -24,7 +25,7 @@ Item {
         anchors.fill: parent
         glyph: Theme.icons.ratio
         variant: "ghost"
-        text: qsTr("Video")
+        text: videoButton.compact ? "" : qsTr("Video")
         active: videoMenu.opened || EditorState.preview.canvasCropMode || videoButton.dialogShown
         tooltip: qsTr("Video size, crop, multicam and pre-rendered sections")
         onClicked: videoMenu.popup(0, videoButton.height + Theme.spacingMd)

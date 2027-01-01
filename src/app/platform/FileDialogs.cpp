@@ -6,8 +6,10 @@
 #include <QMimeType>
 
 #ifdef Q_OS_ANDROID
+#include "engine/platform/AndroidUri.h"
 #include <QJniEnvironment>
 #include <QJniObject>
+#include <QTimer>
 #include <QtCore/private/qjnihelpers_p.h>
 #include <QtCore/qcoreapplication_platform.h>
 #endif
@@ -214,6 +216,7 @@ FileDialogs::FileDialogs(QObject *parent) : QObject(parent)
         QtAndroidPrivate::registerNewIntentListener(m_newIntentBridge);
         m_pickBridge = new PickResultBridge(this);
         QtAndroidPrivate::registerActivityResultListener(m_pickBridge);
+        QTimer::singleShot(1200, this, [] { AndroidUri::requestMediaReadPermissionsIfNeeded(); });
     }
 #endif
 }

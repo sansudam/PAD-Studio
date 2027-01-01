@@ -36,13 +36,14 @@ signals:
     void imageReady(const QString &path);
 
 private:
-    void finish(const QString &path, const QImage &image);
+    void finish(const QString &path, const QImage &image, int requestedHeight);
     void touch(const QString &path);
     void evict();
 
     struct Entry
     {
         QImage image;
+        int requestedHeight = 0;
         std::list<QString>::iterator lru;
     };
     QHash<QString, Entry> m_images;

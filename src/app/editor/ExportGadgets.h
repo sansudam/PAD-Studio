@@ -14,18 +14,32 @@ namespace drift {
 struct ExportOptions
 {
     Q_GADGET
+    Q_PROPERTY(int targetWidth MEMBER targetWidth FINAL)
     Q_PROPERTY(int targetHeight MEMBER targetHeight FINAL)
     Q_PROPERTY(int fpsNum MEMBER fpsNum FINAL)
     Q_PROPERTY(int fpsDen MEMBER fpsDen FINAL)
+    Q_PROPERTY(QString containerOverride MEMBER containerOverride FINAL)
     Q_PROPERTY(QString videoCodecId MEMBER videoCodecId FINAL)
     Q_PROPERTY(QString rateControl MEMBER rateControl FINAL)
     Q_PROPERTY(int crf MEMBER crf FINAL)
     Q_PROPERTY(int videoBitrateKbps MEMBER videoBitrateKbps FINAL)
     Q_PROPERTY(QString videoPreset MEMBER videoPreset FINAL)
+    Q_PROPERTY(bool includeAudio MEMBER includeAudio FINAL)
     Q_PROPERTY(QString audioCodecId MEMBER audioCodecId FINAL)
     Q_PROPERTY(int audioBitrateKbps MEMBER audioBitrateKbps FINAL)
+    Q_PROPERTY(int audioSampleRate MEMBER audioSampleRate FINAL)
+    Q_PROPERTY(int audioChannels MEMBER audioChannels FINAL)
     Q_PROPERTY(bool audioOnly MEMBER audioOnly FINAL)
     Q_PROPERTY(bool gifExport MEMBER gifExport FINAL)
+    Q_PROPERTY(QString colorMode MEMBER colorMode FINAL)
+    Q_PROPERTY(int bitDepth MEMBER bitDepth FINAL)
+    Q_PROPERTY(QString colorSpace MEMBER colorSpace FINAL)
+    Q_PROPERTY(QString transferFunction MEMBER transferFunction FINAL)
+    Q_PROPERTY(bool sdrToHdr MEMBER sdrToHdr FINAL)
+    Q_PROPERTY(int hdrPeakNits MEMBER hdrPeakNits FINAL)
+    Q_PROPERTY(int hdrDiffuseWhiteNits MEMBER hdrDiffuseWhiteNits FINAL)
+    Q_PROPERTY(double hdrHighlightRolloff MEMBER hdrHighlightRolloff FINAL)
+    Q_PROPERTY(double hdrShadowLift MEMBER hdrShadowLift FINAL)
     Q_PROPERTY(QString metadataTitle MEMBER metadataTitle FINAL)
     Q_PROPERTY(QString metadataArtist MEMBER metadataArtist FINAL)
     Q_PROPERTY(QString metadataAlbum MEMBER metadataAlbum FINAL)
@@ -39,18 +53,32 @@ struct ExportOptions
     Q_PROPERTY(bool embedChapters MEMBER embedChapters FINAL)
     Q_PROPERTY(QString sequenceId MEMBER sequenceId FINAL)
 public:
+    int targetWidth = 0;
     int targetHeight = 0;
     int fpsNum = 0;
     int fpsDen = 1;
+    QString containerOverride;
     QString videoCodecId = QStringLiteral("h264");
     QString rateControl = QStringLiteral("crf");
     int crf = 18;
     int videoBitrateKbps = 12000;
     QString videoPreset = QStringLiteral("medium");
+    bool includeAudio = true;
     QString audioCodecId = QStringLiteral("aac");
     int audioBitrateKbps = 192;
+    int audioSampleRate = 0;
+    int audioChannels = 2;
     bool audioOnly = false;
     bool gifExport = false;
+    QString colorMode = QStringLiteral("sdr");
+    int bitDepth = 8;
+    QString colorSpace = QStringLiteral("bt709");
+    QString transferFunction = QStringLiteral("bt709");
+    bool sdrToHdr = false;
+    int hdrPeakNits = 1000;
+    int hdrDiffuseWhiteNits = 203;
+    double hdrHighlightRolloff = 0.5;
+    double hdrShadowLift = 0.0;
     QString metadataTitle;
     QString metadataArtist;
     QString metadataAlbum;
@@ -145,6 +173,7 @@ struct ExportVideoCodec
     Q_PROPERTY(int defaultCrf MEMBER defaultCrf FINAL)
     Q_PROPERTY(QString container MEMBER container FINAL)
     Q_PROPERTY(bool hasAlpha MEMBER hasAlpha FINAL)
+    Q_PROPERTY(int bitDepth MEMBER bitDepth FINAL)
 public:
     QString id;
     QString label;
@@ -160,6 +189,7 @@ public:
     int defaultCrf = 0;
     QString container;
     bool hasAlpha = false;
+    int bitDepth = 8;
     bool operator==(const ExportVideoCodec &) const = default;
 };
 

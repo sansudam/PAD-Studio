@@ -917,6 +917,12 @@ void AppController::pushProjectEdit(const drift::Project &before, const QString 
     // Pinned adjustments take their span from their clip. finishEdit re-spans them too, but only
     // after this snapshot -- a redo would then restore every effect at its clip's old position.
     syncLinkedAdjustments(m_project);
+    // Strict one-way linked multi-timeline sync: Master ("") pushes updates to linked children;
+    // child timelines only record their own local changes and never write back to Master/siblings.
+    if (m_project.activeSequenceId().isEmpty())
+        syncLinkedTimelinesFromMaster(before);
+    else
+        trackChildTimelineLocalEdits(before);
     syncCompositeAssetDurations();
     // Belt and braces for the tracks cache: normalizeProjectStructure() rewrites the project, and
     // every edit in the app reaches this function or finishEdit(). One bool write buys immunity
@@ -943,6 +949,7 @@ void AppController::settleUndoRefresh()
     refreshBeatView();
     notifyTracksChanged();
     notifySelectionChanged();
+    emit sequenceTabsChanged();
 }
 
 void AppController::finishEdit(const QString &message)
@@ -1064,14 +1071,13 @@ void AppController::addClipFromAsset(int assetIndex)
     applyAssetLayout(clip, asset, m_project.width(), m_project.height());
 
     track.clips.append(clip);
-    // Read the index out before the edit is pushed. ProjectSnapshotCommand::redo() assigns over
-    // m_project, and TrackList::operator= releases the buffer `track` points into before it
-    // detaches, so the reference dangles from there on. Every add-clip path below does the same,
-    // and addClipsFromAssets has always captured its indices this way.
-    const int newClipIndex = track.clips.size() - 1;
+    // Read the index and id out before mutating tracks or pushing the edit.
+    const QString addedClipId = clip.id;
+    const int finalTrackIndex = trackIndex;
+    const int finalClipIndex = track.clips.size() - 1;
     pushProjectEdit(before, tr("Clip added"));
     finishEdit(tr("Clip added"));
-    selectClip(trackIndex, newClipIndex);
+    selectClip(finalTrackIndex, finalClipIndex);
 }
 
 void AppController::addClipsFromAssets(const QStringList &assetIds)
@@ -1087,6 +1093,7 @@ void AppController::addClipsFromAssets(const QStringList &assetIds)
     drift::TimeUs cursor = m_playheadUs;
     int lastTrackIndex = -1;
     int lastClipIndex = -1;
+    QString lastClipId;
 
     for (const QString &id : assetIds) {
         const int assetIndex = m_assetLibrary->indexOfId(id);
@@ -1135,17 +1142,21 @@ void AppController::addClipsFromAssets(const QStringList &assetIds)
         applyAssetLayout(clip, asset, m_project.width(), m_project.height());
 
         track.clips.append(clip);
-        lastTrackIndex = trackIndex;
-        lastClipIndex = track.clips.size() - 1;
+        const QString addedId = clip.id;
+        const int addedClipIndex = track.clips.size() - 1;
         // Not `duration`: applyAssetLayout above may have shortened clip.timelineDuration to a
         // bin-preview trim, and the cursor has to advance by what actually got placed or the
         // next clip lands after a gap the size of the trimmed-off tail.
         cursor = start + clip.timelineDuration;
+        lastClipId = addedId;
+        lastTrackIndex = trackIndex;
+        lastClipIndex = addedClipIndex;
     }
 
     if (lastTrackIndex < 0)
         return;
 
+    findClipById(m_project, lastClipId, &lastTrackIndex, &lastClipIndex);
     pushProjectEdit(before, tr("Clips added"));
     finishEdit(tr("Clips added"));
     selectClip(lastTrackIndex, lastClipIndex);
@@ -1241,10 +1252,12 @@ void AppController::addClipFromAssetOnNewTrackAt(int assetIndex, int insertIndex
     applyAssetLayout(clip, asset, m_project.width(), m_project.height());
 
     track.clips.append(clip);
-    const int newClipIndex = track.clips.size() - 1;
+    const QString addedClipId = clip.id;
+    const int finalTrackIndex = trackIndex;
+    const int finalClipIndex = track.clips.size() - 1;
     pushProjectEdit(before, tr("Clip added on new track"));
     finishEdit(tr("Clip added on new track"));
-    selectClip(trackIndex, newClipIndex);
+    selectClip(finalTrackIndex, finalClipIndex);
 }
 
 void AppController::addClipFromAssetAt(int assetIndex, int trackIndex, double atSeconds)
@@ -1295,10 +1308,12 @@ void AppController::addClipFromAssetAt(int assetIndex, int trackIndex, double at
     applyAssetLayout(clip, asset, m_project.width(), m_project.height());
 
     track.clips.append(clip);
-    const int newClipIndex = track.clips.size() - 1;
+    const QString addedClipId = clip.id;
+    const int finalTrackIndex = trackIndex;
+    const int finalClipIndex = track.clips.size() - 1;
     pushProjectEdit(before, tr("Clip added"));
     finishEdit(tr("Clip added"));
-    selectClip(trackIndex, newClipIndex);
+    selectClip(finalTrackIndex, finalClipIndex);
 }
 
 Expected<> AppController::buildClipFromAsset(int assetIndex, int trackIndex, drift::TimeUs srcInUs,
@@ -1999,6 +2014,24 @@ Expected<> AppController::deleteSelection(bool withPinnedAdjustments, std::optio
                 m_project.tracks().removeAt(t);
         }
     }
+    // Automatic secondary video track lifecycle: after deleting clips, check each affected
+    // parentTrackId. If a secondary video track (V2, V3, ...) now has 0 remaining clips, remove
+    // it inside the same undo step so Undo restores both the clip and track and Redo removes both.
+    // Main Video Track (V1), audio tracks, locked tracks, recording track, and unrelated tracks
+    // are strictly preserved.
+    {
+        QSet<QString> touchedTrackIds;
+        for (const QPair<int, int> &pair : std::as_const(pairs)) {
+            if (pair.first >= 0 && pair.first < before.tracks().size()) {
+                const drift::Track &src = before.tracks().at(pair.first);
+                if (!src.isAdjustmentLane() && !src.id.isEmpty())
+                    touchedTrackIds.insert(src.id);
+                else if (src.isAdjustmentLane() && !src.parentTrackId.isEmpty())
+                    touchedTrackIds.insert(src.parentTrackId);
+            }
+        }
+        pruneEmptiedSecondaryTracks(before, touchedTrackIds);
+    }
     pushProjectEdit(before, tr("Clip deleted"));
     const bool refusedByLock = m_editRefusedByLock;
     clearSelection();
@@ -2220,15 +2253,26 @@ void AppController::splitSelectionAtPlayhead()
 
 void AppController::splitAtPlayheadForSelection()
 {
-    // A selection is a statement about what the next edit applies to, and Split was the one edit
-    // ignoring it: it cut every track under the playhead, so editing a stack of layers meant
-    // clearing the selection before every cut (#556). With nothing selected there is no scope to
-    // respect, so it still cuts everything. The all-tracks cut regardless of selection stays on
-    // the clip context menu and on the `splitAllTracks` action, for anyone who wants it on a key.
-    if (m_selection.isEmpty() && !isValidClipIndex(m_selectedTrack, m_selectedClip))
-        splitAtPlayhead();
-    else
+    // Respect explicit selection when the playhead is actually over a selected clip;
+    // otherwise split whatever unlocked clip is under the playhead so tapping the
+    // Scissors button always cuts right at the cursor.
+    bool selectionUnderPlayhead = false;
+    QList<QPair<int, int>> pairs = m_selection;
+    if (pairs.isEmpty() && isValidClipIndex(m_selectedTrack, m_selectedClip))
+        pairs = {qMakePair(m_selectedTrack, m_selectedClip)};
+    for (const QPair<int, int> &pair : std::as_const(pairs)) {
+        if (!isValidClipIndex(pair.first, pair.second))
+            continue;
+        const drift::Clip &clip = m_project.tracks().at(pair.first).clips.at(pair.second);
+        if (clip.containsTime(m_playheadUs) && m_playheadUs > clip.timelineStart) {
+            selectionUnderPlayhead = true;
+            break;
+        }
+    }
+    if (selectionUnderPlayhead)
         splitSelectionAtPlayhead();
+    else
+        splitAtPlayhead();
 }
 
 void AppController::splitClipsAtPlayhead(const QSet<QString> *onlyClipIds)

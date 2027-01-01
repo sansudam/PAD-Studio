@@ -113,6 +113,13 @@ ThemedContextMenu {
         }
     }
     ThemedMenuItem {
+        visible: column.tracks[header.index] && column.tracks[header.index].type === "video"
+        height: visible ? implicitHeight : 0
+        text: qsTr("Add Adjustment Layer")
+        icon.name: Theme.icons.wand
+        onTriggered: EditorState.addTrackAdjustmentLayer(header.index)
+    }
+    ThemedMenuItem {
         visible: header.laneCount > 0
         height: visible ? implicitHeight : 0
         text: header.lanesCollapsed ? qsTr("Expand child lanes") : qsTr("Collapse child lanes")
@@ -223,49 +230,36 @@ ThemedContextMenu {
 
         ThemedMenuItem {
             text: qsTr("Short")
-            icon.name: column.isHeightPreset(header.index, 0.6)
+            icon.name: column.isHeightPreset(header.index, 0.65)
                        ? Theme.icons.check : Theme.icons.listChevronsDownUp
-            onTriggered: EditorState.setTrackHeightScale(header.index, 0.6)
+            onTriggered: EditorState.setTrackHeightScale(header.index, 0.65)
         }
         ThemedMenuItem {
-            text: qsTr("Tall")
+            text: qsTr("Default")
             icon.name: column.isHeightPreset(header.index, 1.0)
                        ? Theme.icons.check : Theme.icons.list
             onTriggered: EditorState.setTrackHeightScale(header.index, 1.0)
         }
         ThemedMenuItem {
-            text: qsTr("Taller")
-            icon.name: column.isHeightPreset(header.index, 1.6)
+            text: qsTr("Tall")
+            icon.name: column.isHeightPreset(header.index, 1.65)
                        ? Theme.icons.check : Theme.icons.listChevronsUpDown
-            onTriggered: EditorState.setTrackHeightScale(header.index, 1.6)
+            onTriggered: EditorState.setTrackHeightScale(header.index, 1.65)
         }
-        ThemedMenuSeparator {
-            visible: !column.touchHold
-        }
+        ThemedMenuSeparator {}
         ThemedMenuItem {
-            visible: !column.touchHold
-            enabled: false
-            text: qsTr("Drag the bottom edge or scroll over the header to fine-tune")
-            icon.name: Theme.icons.info
+            text: qsTr("Reset track height")
+            icon.name: Theme.icons.reset
+            enabled: !column.isHeightPreset(header.index, 1.0)
+            onTriggered: EditorState.resetTrackHeight(header.index)
         }
-    }
-    // Desktop fine-tunes a lane by wheeling over its header. Touch has no
-    // wheel, so the same nudge is offered explicitly.
-    ThemedMenuItem {
-        visible: column.touchHold
-        text: qsTr("Taller row")
-        icon.name: Theme.icons.chevronUp
-        enabled: column.tracks[header.index].heightScale < EditorState.trackHeightScaleMax()
-        onTriggered: EditorState.nudgeTrackHeightScale(header.index, 1)
-    }
-    ThemedMenuItem {
-        visible: column.touchHold
-        text: qsTr("Shorter row")
-        icon.name: Theme.icons.chevronDown
-        enabled: column.tracks[header.index].heightScale > EditorState.trackHeightScaleMin()
-        onTriggered: EditorState.nudgeTrackHeightScale(header.index, -1)
     }
     ThemedMenuSeparator {}
+    ThemedMenuItem {
+        text: qsTr("Duplicate track")
+        icon.name: Theme.icons.copyPlus
+        onTriggered: EditorState.duplicateTrack(header.index)
+    }
     ThemedMenuItem {
         text: qsTr("Add track above")
         icon.name: Theme.icons.plus

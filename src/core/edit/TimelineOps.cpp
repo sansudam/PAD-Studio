@@ -325,6 +325,8 @@ int ensureAdjustmentLane(Project &project, int parentIndex, AdjustmentKind kind,
 
     for (const int laneIndex : adjustmentLaneIndexes(project, parentIndex)) {
         const Track &lane = project.tracks().at(laneIndex);
+        if (lane.showAsRow)
+            continue;
         if (visibleOnly && lane.hidden)
             continue;
         if (!lane.clips.isEmpty() && lane.clips.first().adjustmentKind != kind)

@@ -1152,6 +1152,7 @@ QList<TrackView> AppController::tracks() const
         // The timeline draws a lane inside its parent's row instead of giving it one of its
         // own, so it needs to tell the two apart without re-deriving the rule.
         row.isAdjustmentLane = track.isAdjustmentLane();
+        row.showAsRow = track.showAsRow;
         // Transform layers: the span a Range track covers, how deeply it nests, and for any
         // track the layers over it, outermost first.
         row.isTransformLayer = track.isTransformLayer();

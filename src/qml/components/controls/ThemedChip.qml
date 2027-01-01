@@ -27,6 +27,22 @@ AbstractButton {
     // Selected fill/border for the "primary" variant. Override to tint a chip to
     // the series it stands for (e.g. keyframe curve colors).
     property color accentColor: Theme.c.themedChip.primaryBackground
+    property color neonColor: "transparent"
+    // When true, keeps the chip's original theme background/border (e.g. Scopes bar)
+    // and only colors the text neon (with contrast adjustment on bright fills).
+    property bool preserveBackground: false
+    readonly property bool _hasNeon: neonColor.a > 0
+    readonly property bool _useNeonGrey: !preserveBackground && (_hasNeon || variant !== "outline")
+    readonly property color _effectiveNeon: {
+        if (_hasNeon)
+            return neonColor
+        const palette = ["#F5B942", "#60A5FA", "#34D399", "#C084FC", "#F472B6",
+                         "#22D3EE", "#FB923C", "#A3E635", "#2DD4BF", "#818CF8", "#FBBF24"]
+        let h = 0
+        for (let i = 0; i < text.length; ++i)
+            h = (h * 31 + text.charCodeAt(i)) | 0
+        return palette[Math.abs(h) % palette.length]
+    }
 
     checked: selected
     checkable: false
@@ -62,6 +78,17 @@ AbstractButton {
     Accessible.onPressAction: root.clicked()
 
     readonly property color _fill: {
+        if (_useNeonGrey) {
+            if (!enabled)
+                return Theme.panelAccent
+            if (selected)
+                return down ? Theme.panelMuted : Qt.lighter(Theme.panelAccent, 1.45)
+            if (down)
+                return Theme.panelMuted
+            if (hovered)
+                return Qt.lighter(Theme.panelAccent, 1.25)
+            return Theme.panelAccent
+        }
         if (!enabled)
             return variant === "outline" ? "transparent" : Theme.c.themedChip.backgroundDisabled
         if (selected) {
@@ -83,6 +110,11 @@ AbstractButton {
     }
 
     readonly property color _border: {
+        if (_useNeonGrey) {
+            return selected ? Qt.lighter(Theme.panelBorder, 2.2)
+                            : (hovered ? Qt.lighter(Theme.panelBorder, 1.65)
+                                       : Qt.lighter(Theme.panelBorder, 1.25))
+        }
         if (selected) {
             switch (variant) {
             case "secondary": return Theme.c.themedChip.secondaryBorder
@@ -93,7 +125,14 @@ AbstractButton {
         return Theme.c.themedChip.border
     }
 
+    readonly property bool _fillIsLight: (0.299 * _fill.r + 0.587 * _fill.g + 0.114 * _fill.b) > 0.55
+
     readonly property color _fg: {
+        if (_hasNeon || _useNeonGrey) {
+            if (_fillIsLight)
+                return Qt.darker(_effectiveNeon, 1.65)
+            return selected ? Qt.lighter(_effectiveNeon, 1.25) : Qt.lighter(_effectiveNeon, 1.15)
+        }
         if (selected && variant === "primary")
             return Theme.c.themedChip.primaryForeground
         if (selected && variant === "secondary")

@@ -23,6 +23,20 @@ Button {
     // "auto" | "press" | "confirm" | "select" | "none". auto is confirm for primary
     // and destructive (those commit something) and press for everything else.
     property string haptic: "auto"
+    property color neonColor: "transparent"
+    readonly property bool _hasNeon: neonColor.a > 0
+    readonly property bool _useNeonGrey: _hasNeon || (variant === "secondary" && (text.length > 0 || glyph.length > 0))
+    readonly property color _effectiveNeon: {
+        if (_hasNeon)
+            return neonColor
+        const palette = ["#F5B942", "#60A5FA", "#34D399", "#C084FC", "#F472B6",
+                         "#22D3EE", "#FB923C", "#A3E635", "#2DD4BF", "#818CF8", "#FBBF24"]
+        const s = text.length > 0 ? text : tooltip
+        let h = 0
+        for (let i = 0; i < s.length; ++i)
+            h = (h * 31 + s.charCodeAt(i)) | 0
+        return palette[Math.abs(h) % palette.length]
+    }
 
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSizeSm
@@ -56,6 +70,8 @@ Button {
     Accessible.name: text.length > 0 ? text : tooltip
 
     readonly property color _fg: {
+        if (_useNeonGrey)
+            return Qt.lighter(_effectiveNeon, 1.18)
         switch (variant) {
         case "primary": return Theme.c.themedButton.primaryForeground
         case "destructive": return Theme.c.themedButton.destructiveForeground
@@ -67,6 +83,12 @@ Button {
     // every variant onto panelAccent — a disabled destructive button must still
     // read as destructive, and a disabled primary must not look like a ghost.
     readonly property color _bg: {
+        if (_useNeonGrey) {
+            if (!enabled)
+                return Theme.panelAccent
+            return down ? Theme.panelMuted
+                        : (hovered ? Qt.lighter(Theme.panelAccent, 1.25) : Theme.panelAccent)
+        }
         switch (variant) {
         case "primary":
             if (!enabled)
@@ -94,7 +116,7 @@ Button {
 
     // Button.flat drops the border so the button can sit inside a shared bordered
     // group without doubling the outline at the join.
-    readonly property bool _drawBorder: !flat && (variant === "secondary" || variant === "ghost"
+    readonly property bool _drawBorder: !flat && (_hasNeon || variant === "secondary" || variant === "ghost"
                                         || variant === "destructive")
 
     contentItem: Item {
@@ -155,7 +177,11 @@ Button {
                 radius: root.radius
                 color: root._bg
                 border.width: root._drawBorder ? Theme.c.themedButton.borderWidth : 0
-                border.color: Theme.c.themedButton.border
+                border.color: root._useNeonGrey
+                              ? (root.down ? Qt.lighter(Theme.panelBorder, 2.2)
+                                           : (root.hovered ? Qt.lighter(Theme.panelBorder, 1.65)
+                                                           : Qt.lighter(Theme.panelBorder, 1.25)))
+                              : Theme.c.themedButton.border
                 opacity: root.enabled ? 1 : 0.6
 
                 Behavior on color {

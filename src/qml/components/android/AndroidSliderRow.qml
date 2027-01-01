@@ -36,6 +36,11 @@ Item {
                                          : valueFormatter(slider.pressed ? slider.value : value)
     readonly property real labelWidth: Theme.phoneLabelWidth + Theme.spacingMd
 
+    // Renders label, slider, value, and reset on one compact horizontal row.
+    property bool compact: false
+    readonly property bool singleLine: Theme.phone || compact
+    readonly property bool denseCompact: compact && !Theme.phone
+
     signal moved(real value)
     signal dragBegan()
     signal dragEnded()
@@ -43,14 +48,15 @@ Item {
     signal valueEdited(real value)
 
     width: parent ? parent.width : implicitWidth
-    implicitHeight: Theme.phone ? Theme.androidControlHeight
-                                : header.height + slider.height
+    implicitHeight: denseCompact ? 24
+                                 : (singleLine ? Theme.androidControlHeight
+                                               : header.height + slider.height)
     height: implicitHeight
     opacity: enabled ? 1 : 0.5
 
     Item {
         id: header
-        visible: !Theme.phone
+        visible: !row.singleLine
         width: parent.width
         height: visible ? Math.max(labelText.implicitHeight, row.resettable ? Theme.androidIconButtonVisual : 0) : 0
     }
@@ -58,33 +64,34 @@ Item {
     Text {
         id: labelText
         x: 0
-        y: Theme.phone ? (row.height - height) / 2 : (header.height - height) / 2
-        width: Theme.phone ? row.labelWidth - Theme.spacingMd : implicitWidth
+        y: row.singleLine ? (row.height - height) / 2 : (header.height - height) / 2
+        width: row.singleLine ? (row.denseCompact ? 54 : row.labelWidth - Theme.spacingMd) : implicitWidth
         elide: Text.ElideRight
         text: row.label
         color: Theme.c.androidSliderRow.foreground
         font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSizeSm
+        font.pixelSize: row.denseCompact ? Theme.fontSizeXs : Theme.fontSizeSm
     }
 
     Text {
         id: valueLabel
         anchors.right: resetButton.visible ? resetButton.left : parent.right
-        y: Theme.phone ? (row.height - height) / 2 : (header.height - height) / 2
-        width: Theme.phone ? Math.max(48, implicitWidth) : implicitWidth
+        anchors.rightMargin: row.denseCompact && resetButton.visible ? 4 : 0
+        y: row.singleLine ? (row.height - height) / 2 : (header.height - height) / 2
+        width: row.singleLine ? Math.max(row.denseCompact ? 38 : 48, implicitWidth) : implicitWidth
         horizontalAlignment: Text.AlignRight
         text: row.shownValue
         visible: !row.editing
         color: row.valueEditable ? Theme.c.androidSliderRow.foreground : Theme.c.androidSliderRow.foregroundMuted
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSizeSm
+        font.family: row.denseCompact ? Theme.monoFontFamily : Theme.fontFamily
+        font.pixelSize: row.denseCompact ? Theme.fontSizeXs : Theme.fontSizeSm
         font.underline: row.valueEditable
 
         MouseArea {
             enabled: row.valueEditable && row.enabled
             anchors.centerIn: parent
             width: Math.max(parent.width, Theme.androidMinTouchTarget)
-            height: Theme.androidMinTouchTarget
+            height: row.denseCompact ? 32 : Theme.androidMinTouchTarget
             onClicked: {
                 row.editing = true
                 valueEditor.text = valueEditor.format(row.editValue)
@@ -99,7 +106,7 @@ Item {
         visible: row.editing
         anchors.right: valueLabel.right
         y: (row.height - height) / 2
-        width: Math.max(valueLabel.width, 88)
+        width: Math.max(valueLabel.width, row.denseCompact ? 72 : 88)
         value: row.editValue
         from: row.editFrom
         to: row.editTo
@@ -118,9 +125,9 @@ Item {
         id: resetButton
         visible: row.resettable
         anchors.right: parent.right
-        y: Theme.phone ? (row.height - height) / 2 : (header.height - height) / 2
-        buttonSize: Theme.androidIconButtonVisual
-        iconSize: Theme.iconSizeBase
+        y: row.singleLine ? (row.height - height) / 2 : (header.height - height) / 2
+        buttonSize: row.denseCompact ? 20 : Theme.androidIconButtonVisual
+        iconSize: row.denseCompact ? 12 : Theme.iconSizeBase
         glyph: Theme.icons.reset
         enabled: row.resetEnabled
         tooltip: row.resetTooltip
@@ -129,17 +136,19 @@ Item {
 
     ThemedSlider {
         id: slider
-        x: Theme.phone ? row.labelWidth : 0
-        y: Theme.phone ? (row.height - height) / 2 : header.height
-        width: Theme.phone ? row.width - row.labelWidth - valueLabel.width - (resetButton.visible ? resetButton.width : 0)
-                             - Theme.spacingSm
-                           : row.width
-        height: Theme.androidControlHeight
+        x: row.singleLine ? (row.denseCompact ? 58 : row.labelWidth) : 0
+        y: row.singleLine ? (row.height - height) / 2 : header.height
+        width: row.singleLine
+               ? Math.max(24, row.width - x - valueLabel.width
+                          - (resetButton.visible ? resetButton.width + (row.denseCompact ? 4 : 0) : 0)
+                          - (row.denseCompact ? 4 : Theme.spacingSm))
+               : row.width
+        height: row.denseCompact ? 24 : Theme.androidControlHeight
         containmentMask: sliderHit
         Item {
             id: sliderHit
             anchors.fill: parent
-            anchors.topMargin: -(Theme.androidMinTouchTarget - slider.height) / 2
+            anchors.topMargin: -Math.max(0, ((row.denseCompact ? 32 : Theme.androidMinTouchTarget) - slider.height) / 2)
             anchors.bottomMargin: anchors.topMargin
         }
         from: row.from

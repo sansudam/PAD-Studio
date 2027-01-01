@@ -122,11 +122,17 @@ Rectangle {
     HandleKnob {
         id: trimMouse
         releaseOnCancel: false
-        onCanceled: EditorState.drag.cancel()
-        // The clip's edge strip, not a grip: it keeps its geometry and takes the press per device.
-        readonly property real outward: handle.edge < 0 ? owner.trimHotspotExtra : 4
-        readonly property real inward: handle.edge < 0 ? 4 : owner.trimHotspotExtra
-        x: handle.edge < 0 ? -owner.trimHotspotExtra : -4
+        forcePreventStealing: true
+        onCanceled: {
+            endTrimLock()
+            EditorState.drag.cancel()
+        }
+        // The clip's edge strip, not a grip: give both left and right handles generous outward
+        // and inward touch reach so a slightly off-center finger tap still hits the handle instead
+        // of falling through to timeline horizontal panning.
+        readonly property real outward: owner.trimHotspotExtra
+        readonly property real inward: owner.touchMode ? Math.max(10, owner.trimHotspotExtra * 0.5) : 4
+        x: -outward
         y: 0
         width: handle.width + outward + inward
         height: handle.height + 6
@@ -231,12 +237,12 @@ Rectangle {
                                                     trimMouse.fingerSceneY)
                 const px = trimMouse.mapToItem(owner.trackRow, local.x, local.y).x
                          - panel.timelineViewX
-                const edgeX = Math.min(48, panel.timelineViewW * 0.25)
+                const edgeX = Math.min(40, panel.timelineViewW * 0.15)
                 let dx = 0
                 if (px < edgeX)
-                    dx = -Math.min(24, 6 + (edgeX - px) * 0.4)
+                    dx = -Math.min(18, 4 + (edgeX - px) * 0.35)
                 else if (px > panel.timelineViewW - edgeX)
-                    dx = Math.min(24, 6 + (px - (panel.timelineViewW - edgeX)) * 0.4)
+                    dx = Math.min(18, 4 + (px - (panel.timelineViewW - edgeX)) * 0.35)
                 if (dx === 0)
                     return
                 const applied = panel.dragEdgeScroll(dx, 0)
@@ -317,6 +323,7 @@ Rectangle {
         Connections {
             target: EditorState.drag
             function onCancelled() {
+                trimMouse.endTrimLock()
                 if (!trimMouse.trimming)
                     return
                 trimMouse.trimming = false

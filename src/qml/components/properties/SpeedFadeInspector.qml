@@ -20,6 +20,9 @@ Item {
     property bool rampHandled: false
     signal rampRequested()
 
+    property bool compact: false
+    readonly property bool dense: compact && !Theme.phone
+
     height: speedColumn.height
     implicitHeight: speedColumn.height
 
@@ -35,10 +38,10 @@ Item {
     Column {
         id: speedColumn
         width: root.width
-        spacing: Theme.phone ? Theme.spacingMd : Theme.spacingXl
+        spacing: root.dense ? 4 : (Theme.phone ? Theme.spacingMd : Theme.spacingXl)
 
         Text {
-            visible: !Theme.phone
+            visible: !Theme.phone && !root.dense
             text: qsTr("Playback speed")
             SearchAnchor {
                 searchId: "speed-playback"
@@ -61,7 +64,7 @@ Item {
         Flow {
             id: rampRow
             width: parent.width
-            spacing: 6
+            spacing: 4
 
             SearchAnchor {
                 searchId: "speed-custom"
@@ -92,7 +95,7 @@ Item {
             Row {
                 id: speedChipRow
                 width: parent.width
-                spacing: 6
+                spacing: 4
                 Repeater {
                     model: [
                         { label: "0.25×", value: 0.25 },
@@ -103,7 +106,8 @@ Item {
                     ]
                     delegate: ThemedChip {
                         required property var modelData
-                        width: Theme.touchInput ? (speedChipRow.width - speedChipRow.spacing * 4) / 5 : implicitWidth
+                        width: (Theme.touchInput || root.dense) ? (speedChipRow.width - speedChipRow.spacing * 4) / 5 : implicitWidth
+                        chipHeight: root.dense ? 22 : Theme.controlHeightSm
                         text: modelData.label
                         enabled: !speedColumn.hasSpeedCurve
                         selected: !speedColumn.hasSpeedCurve
@@ -124,7 +128,8 @@ Item {
 
         AndroidSliderRow {
             id: speedRow
-            visible: Theme.touchInput
+            visible: Theme.touchInput || root.dense
+            compact: root.dense
             enabled: !speedColumn.hasSpeedCurve && !EditorState.playing
             label: qsTr("Speed")
             from: Math.log(0.25)
@@ -148,7 +153,7 @@ Item {
 
         ThemedSlider {
             id: speedSlider
-            visible: !Theme.touchInput
+            visible: !Theme.touchInput && !root.dense
             label: qsTr("Speed")
             enabled: !speedColumn.hasSpeedCurve && !EditorState.playing
             width: parent.width

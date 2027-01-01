@@ -52,6 +52,20 @@ bool takePersistableReadWritePermission(const QUrl &url);
 // the delete nor the truncate fallback got anywhere.
 bool deleteDocument(const QUrl &url);
 
+// Attempts to resolve an Android content:// URI (DocumentsContract, MediaStore, Photo Picker)
+// to a real readable filesystem path so FFmpeg can open large videos instantaneously with zero
+// copying. Returns empty when the URI is virtual/cloud-only or lacks direct read permission.
+QString resolveReadableLocalPath(const QUrl &url);
+
+// Requests READ_MEDIA_VIDEO / READ_MEDIA_IMAGES / READ_MEDIA_AUDIO (API 33+) or
+// READ_EXTERNAL_STORAGE (API <= 32) once per session if not already granted. Non-blocking.
+void requestMediaReadPermissionsIfNeeded();
+
+// Copies remaining bytes from srcFd to dstFd using kernel sendfile (falling back to a large
+// reusable stack/heap buffer if the provider fd does not support sendfile). Returns total bytes
+// copied, or -1 on I/O error.
+qint64 copyFdFast(int srcFd, int dstFd);
+
 } // namespace AndroidUri
 
 // Android dims and locks on its own idle timer, and a preview or a render that runs for minutes

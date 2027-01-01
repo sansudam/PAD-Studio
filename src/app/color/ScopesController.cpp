@@ -61,11 +61,11 @@ void ScopesController::startJob(const QImage &frame)
         watcher->deleteLater();
         onJobFinished();
     });
-    const bool parade = m_parade;
-    watcher->setFuture(QtConcurrent::run([frame, parade]() {
+    watcher->setFuture(QtConcurrent::run([frame]() {
         publishColorImage(QStringLiteral("scope/histogram"),
                           drift::renderHistogram(drift::computeHistogram(frame)));
-        publishColorImage(QStringLiteral("scope/waveform"), drift::renderWaveform(frame, parade));
+        publishColorImage(QStringLiteral("scope/waveform"), drift::renderWaveform(frame, false));
+        publishColorImage(QStringLiteral("scope/parade"), drift::renderWaveform(frame, true));
         publishColorImage(QStringLiteral("scope/vectorscope"), drift::renderVectorscope(frame));
     }));
 }

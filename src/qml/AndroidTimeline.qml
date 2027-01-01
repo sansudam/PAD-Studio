@@ -1042,7 +1042,8 @@ Item {
     // A nested lane is drawn inside its parent's row rather than taking one of its own, so it
     // must not contribute a gap either.
     function trackOccupiesARow(index) {
-        return index >= 0 && index < tracks.length && !tracks[index].isAdjustmentLane
+        return index >= 0 && index < tracks.length
+               && (!tracks[index].isAdjustmentLane || tracks[index].showAsRow === true)
     }
 
     // Adjustment layers are tinted by what they act on, so a glance at a lane says whether it is
@@ -1531,7 +1532,7 @@ Item {
                                 property int trackIndex: index
                                 // A nested lane is drawn inside its parent's row, not given one
                                 // of its own. Column skips invisible children, so no gap either.
-                                visible: !root.tracks[trackIndex].isAdjustmentLane
+                                visible: root.trackOccupiesARow(trackIndex)
                                 width: flick.contentWidth
                                 height: root.trackHeight(trackIndex)
                                 color: Qt.alpha(Theme.c.androidTimeline.track, Theme.c.androidTimeline.trackOpacity)

@@ -35,9 +35,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Media import uses the Storage Access Framework (QFileDialog → ACTION_OPEN_DOCUMENT).
-         Do not add READ_MEDIA_* / READ_EXTERNAL_STORAGE for import — access is granted per
-         content:// URI when the user picks a file. -->
+    <!-- Direct read access lets Drift open picked Gallery / DJI / local videos directly by path
+         in FFmpeg without copying multi-gigabyte files into app internal storage. If denied,
+         Drift still falls back cleanly to fast buffered SAF copying. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- The compositor creates an ES 3.0 context (GlRuntime::initGlObjects) and every shader is
          translated to #version 300 es. There is no ES 2.0 fallback path, so declaring this as
          required is honest: on an ES2-only device the preview would fail to initialise. -->

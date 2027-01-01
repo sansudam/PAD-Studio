@@ -34,6 +34,8 @@ Item {
         return qsTr("Stabilize video")
     }
 
+    property bool compact: false
+    readonly property bool dense: compact && !Theme.phone
     readonly property bool phone: Theme.touchInput && Theme.compact
     readonly property real hintSize: phone ? Theme.fontSizeSm : Theme.fontSizeXs
 
@@ -52,10 +54,10 @@ Item {
     Column {
         id: contentCol
         width: root.width
-        spacing: root.phone ? Theme.spacingMd : Theme.spacingXl
+        spacing: root.dense ? 4 : (root.phone ? Theme.spacingMd : Theme.spacingXl)
 
         Text {
-            visible: !root.phone
+            visible: !root.phone && !root.dense
             width: parent.width
             wrapMode: Text.WordWrap
             text: root.phone
@@ -97,12 +99,15 @@ Item {
             }
         }
 
-        Flow {
+        Row {
             width: parent.width
-            spacing: Theme.spacingSm
+            spacing: root.dense ? 4 : Theme.spacingSm
 
             Text {
+                id: modeLabel
                 visible: !root.phone
+                width: root.dense ? 54 : implicitWidth
+                anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Mode")
                 color: Theme.c.stabilizeInspector.foregroundMuted
                 font.family: Theme.fontFamily
@@ -111,7 +116,8 @@ Item {
             }
 
             ThemedComboBox {
-                width: root.phone ? parent.width - modeInfo.width - parent.spacing : parent.width
+                width: Math.max(80, parent.width - (root.phone ? modeInfo.width + parent.spacing
+                                                               : modeLabel.width + parent.spacing + (modeInfo.visible ? modeInfo.width + parent.spacing : 0)))
                 model: root.modeLabels
                 enabled: !root.stabilizing && root.available
                 currentIndex: Math.max(0, root.modeIds.indexOf(root.stabilizeMode))
@@ -125,6 +131,7 @@ Item {
 
             AndroidInfoButton {
                 id: modeInfo
+                anchors.verticalCenter: parent.verticalCenter
                 hint: (root.keyframeMode ? qsTr("Smooths camera shake with position keyframes. Apply to update the preview.")
                                          : qsTr("Smooths camera shake by rendering a stabilized copy of the clip. Apply to update the preview."))
                       + " " + qsTr("Smoothing is how many frames the smoother looks ahead and behind; higher values hide more shake but crop more.")
@@ -134,24 +141,17 @@ Item {
 
         Column {
             width: parent.width
-            spacing: Theme.spacingSm
+            spacing: root.dense ? 2 : Theme.spacingSm
 
-            Text {
-                visible: !root.phone
-                text: qsTr("Smoothing")
-                SearchAnchor {
-                    searchId: "stabilize-smoothing"
-                    title: qsTr("Smoothing")
-                    keywords: "shake steady"
-                }
-                color: Theme.c.stabilizeInspector.foregroundMuted
-                font.family: Theme.fontFamily
-                font.pixelSize: root.hintSize
-                font.weight: Font.Medium
+            SearchAnchor {
+                searchId: "stabilize-smoothing"
+                title: qsTr("Smoothing")
+                keywords: "shake steady"
             }
 
             AndroidSliderRow {
-                visible: root.phone
+                visible: root.phone || root.dense
+                compact: root.dense
                 label: qsTr("Smoothing")
                 from: 2
                 to: 60
@@ -165,8 +165,17 @@ Item {
                 }
             }
 
+            Text {
+                visible: !root.phone && !root.dense
+                text: qsTr("Smoothing")
+                color: Theme.c.stabilizeInspector.foregroundMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: root.hintSize
+                font.weight: Font.Medium
+            }
+
             ThemedSlider {
-                visible: !root.phone
+                visible: !root.phone && !root.dense
                 id: stabilizeSmoothingSlider
                 label: qsTr("Smoothing")
                 width: parent.width
@@ -188,7 +197,7 @@ Item {
             }
 
             Text {
-                visible: !root.phone
+                visible: !root.phone && !root.dense
                 width: parent.width
                 wrapMode: Text.WordWrap
                 text: qsTr("How many frames the smoother looks ahead and behind. Higher values hide more shake but crop the picture more.")
@@ -200,7 +209,7 @@ Item {
 
         Column {
             width: parent.width
-            spacing: Theme.spacingSm
+            spacing: root.dense ? 2 : Theme.spacingSm
 
             SearchAnchor {
                 searchId: "stabilize-tripod"
@@ -218,7 +227,7 @@ Item {
             }
 
             Text {
-                visible: !root.phone
+                visible: !root.phone && !root.dense
                 width: parent.width
                 wrapMode: Text.WordWrap
                 text: qsTr("Locks the framing as if the camera were on a tripod. Crops more aggressively than smoothing alone.")

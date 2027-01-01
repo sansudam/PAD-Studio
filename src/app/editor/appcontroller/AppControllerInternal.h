@@ -383,7 +383,8 @@ int ownerVideoOrdinalForAudioTrack(const drift::Project &project, int audioTrack
 // Rules:
 //   1. Video tracks remain together.
 //   2. Detached audio tracks remain together below the video group.
-//   3. Their relative order mirrors their source video tracks.
+//   3. Their relative order mirrors their source video tracks outward from the
+//      V1/A1 seam (top-to-bottom: V3, V2, V1, A1, A2, A3).
 //   4. Unrelated audio tracks are kept below the linked companion group.
 //   5. Existing companion tracks are shifted down instead of receiving an
 //      overlapping clip.
@@ -398,6 +399,14 @@ bool detachEmbeddedAudioFromVideo(drift::Project &project,
                                   AssetLibrary *library,
                                   int videoTrackIndex,
                                   int videoClipIndex);
+
+// Like detachEmbeddedAudioFromVideo, but reuses an existing unlocked audio track when
+// the companion clip does not overlap anything on it (keeps sequential video imports on
+// one Video + one Audio lane while still creating extra Audio tracks for overlapping B-roll).
+bool attachLinkedAudioCompanion(drift::Project &project,
+                                AssetLibrary *library,
+                                int videoTrackIndex,
+                                int videoClipIndex);
 
 QList<QPair<int, int>> selectionWithLinkedPartners(const drift::Project &project, int trackIndex, int clipIndex);
 

@@ -75,10 +75,8 @@ PanelFrame {
         PreviewViewport {
             id: panelViewport
             anchors.fill: parent
-            // The inset is also the gutter the transform grips overflow into when a clip sits
-            // flush against a canvas edge — viewportOuter clips, so a zero margin would shear
-            // the bottom handles in half. Fullscreen is for watching, so the frame fills it.
-            anchors.margins: root.previewFullscreen ? 0 : Theme.spacingLg
+            // Small 4 px gutter keeps transform corner handles unclipped while maximizing picture size.
+            anchors.margins: root.previewFullscreen ? 0 : 4
 
             toolHost.tools: ({
                 transform: transformTool,
@@ -303,7 +301,7 @@ PanelFrame {
                 y: panelViewport.canvas.y
                 width: panelViewport.canvas.width
                 height: panelViewport.canvas.height
-                visible: EditorState.preview.handlesVisible
+                visible: EditorState.preview.handlesVisible && EditorState.preview.transformOverlayVisible
             }
 
             // Assets dragged from the browsers land here as overlays at the playhead, or onto the

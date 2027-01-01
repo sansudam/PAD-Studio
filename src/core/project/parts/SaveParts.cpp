@@ -146,6 +146,12 @@ public:
             if (!name.isEmpty())
                 doc.projectName = name;
         }
+        // Keep per-sequence metadata (resolution, Master link, sync tracking) read from project.json.
+        QHash<QString, Sequence> savedSequences;
+        for (const Sequence &s : std::as_const(doc.sequences)) {
+            if (!s.id.isEmpty())
+                savedSequences.insert(s.id, s);
+        }
         doc.assets.clear();
         doc.tracks.clear();
         doc.sequences.clear();
@@ -179,7 +185,7 @@ public:
 
         doc.tracks = tracks(joined.tracks);
         for (const JoinedSequence &from : joined.sequences) {
-            Sequence sequence;
+            Sequence sequence = savedSequences.value(from.id);
             sequence.id = from.id;
             sequence.tracks = tracks(from.tracks);
             doc.sequences.append(std::move(sequence));

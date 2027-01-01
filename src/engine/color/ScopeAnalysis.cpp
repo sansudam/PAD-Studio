@@ -59,10 +59,14 @@ QImage renderHistogram(const HistogramData &data, QSize size)
 {
     QImage img = blankImage(size);
 
-    // The ends are where clipped pixels pile up; leaving them out keeps the rest readable.
+    // Count total pixels and exclude extreme clipped bins from vertical normalization
+    // so midtones remain readable even when highlights or shadows clip.
     quint32 peak = 1;
-    for (std::size_t i = 1; i < 255; ++i) {
-        peak = std::max({peak, data.r[i], data.g[i], data.b[i], data.y[i]});
+    quint64 total = 0;
+    for (std::size_t i = 0; i < 256; ++i) {
+        total += data.y[i];
+        if (i >= 1 && i <= 254)
+            peak = std::max({peak, data.r[i], data.g[i], data.b[i], data.y[i]});
     }
 
     const int w = size.width();
@@ -79,23 +83,44 @@ QImage renderHistogram(const HistogramData &data, QSize size)
     };
 
     QPainter p(&img);
+    // Subtle vertical tonal gridlines at 0, 25, 50, 75, 100%.
+    p.setPen(QColor(255, 255, 255, 28));
+    for (double frac : {0.25, 0.5, 0.75}) {
+        const double x = std::round((w - 1) * frac) + 0.5;
+        p.drawLine(QPointF(x, 0), QPointF(x, h - 1));
+    }
+
     p.setRenderHint(QPainter::Antialiasing, false);
     p.setCompositionMode(QPainter::CompositionMode_Plus);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 60, 60, 110));
+    p.setBrush(QColor(255, 60, 60, 115));
     p.drawPolygon(outline(data.r));
-    p.setBrush(QColor(60, 255, 60, 110));
+    p.setBrush(QColor(60, 255, 60, 115));
     p.drawPolygon(outline(data.g));
-    p.setBrush(QColor(70, 120, 255, 110));
+    p.setBrush(QColor(70, 130, 255, 115));
     p.drawPolygon(outline(data.b));
 
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
     p.setBrush(Qt::NoBrush);
-    p.setPen(QColor(220, 220, 220, 200));
+    p.setPen(QColor(235, 235, 235, 215));
     QPolygonF luma = outline(data.y);
     luma.remove(0);
     luma.remove(luma.size() - 1);
     p.drawPolyline(luma);
+
+    // Shadow (bin 0..1) and highlight (bin 254..255) clipping indicators along the edges.
+    if (total > 0) {
+        const double lowFrac = double(data.y[0] + data.y[1]) / double(total);
+        const double highFrac = double(data.y[254] + data.y[255]) / double(total);
+        if (lowFrac > 0.002) {
+            const int barH = std::clamp(int(std::round(std::sqrt(lowFrac) * h * 1.4)), 4, h);
+            p.fillRect(QRect(0, h - barH, 3, barH), QColor(70, 200, 255, 230));
+        }
+        if (highFrac > 0.002) {
+            const int barH = std::clamp(int(std::round(std::sqrt(highFrac) * h * 1.4)), 4, h);
+            p.fillRect(QRect(w - 3, h - barH, 3, barH), QColor(255, 90, 60, 235));
+        }
+    }
     return img;
 }
 
@@ -140,17 +165,26 @@ QImage renderWaveform(const QImage &frame, bool parade, QSize size)
 
     QImage out = blankImage(size);
     for (int row = 0; row < h; ++row) {
+        const bool isHighClip = row <= 1;
+        const bool isLowClip = row >= h - 2;
         for (int col = 0; col < w; ++col) {
             const float c = counts[size_t(row) * size_t(w) + size_t(col)];
             if (c <= 0.f)
                 continue;
-            const float intensity = std::log1p(c) / logPeak;
-            QColor tint(200, 255, 200);
+            const float intensity = std::min(1.0f, std::log1p(c) / logPeak * 1.15f);
+            QColor tint(190, 255, 195);
             if (parade) {
                 const int channel = std::min(2, col / third);
-                tint = channel == 0   ? QColor(255, 70, 70)
-                       : channel == 1 ? QColor(70, 255, 70)
-                                      : QColor(90, 140, 255);
+                tint = channel == 0   ? QColor(255, 75, 75)
+                       : channel == 1 ? QColor(75, 255, 85)
+                                      : QColor(95, 150, 255);
+                if (isHighClip)
+                    tint = QColor(255, 220, 140);
+            } else {
+                if (isHighClip)
+                    tint = QColor(255, 95, 65);
+                else if (isLowClip)
+                    tint = QColor(70, 200, 255);
             }
             tint.setAlphaF(intensity);
             out.setPixelColor(col, row, tint);
@@ -158,10 +192,26 @@ QImage renderWaveform(const QImage &frame, bool parade, QSize size)
     }
 
     QPainter p(&out);
-    p.setPen(QColor(255, 255, 255, 40));
+    p.setPen(QColor(255, 255, 255, 42));
     for (double frac : {0.0, 0.25, 0.5, 0.75, 1.0}) {
         const double y = std::round((h - 1) * (1.0 - frac)) + 0.5;
         p.drawLine(QPointF(0, y), QPointF(w - 1, y));
+    }
+    if (parade) {
+        p.setPen(QColor(255, 255, 255, 36));
+        p.drawLine(QPointF(third + 0.5, 0), QPointF(third + 0.5, h - 1));
+        p.drawLine(QPointF(third * 2 + 0.5, 0), QPointF(third * 2 + 0.5, h - 1));
+
+        QFont f = p.font();
+        f.setPixelSize(std::max(10, h / 22));
+        f.setBold(true);
+        p.setFont(f);
+        p.setPen(QColor(255, 110, 110, 210));
+        p.drawText(QRect(0, 2, third, 18), Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("R"));
+        p.setPen(QColor(110, 255, 120, 210));
+        p.drawText(QRect(third, 2, third, 18), Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("G"));
+        p.setPen(QColor(120, 170, 255, 210));
+        p.drawText(QRect(third * 2, 2, w - third * 2, 18), Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("B"));
     }
     return out;
 }
@@ -213,36 +263,54 @@ QImage renderVectorscope(const QImage &frame, QSize size)
             const float n = count[i];
             QColor tint(int(sum[i * 3] / n * 255), int(sum[i * 3 + 1] / n * 255),
                         int(sum[i * 3 + 2] / n * 255));
-            tint.setAlphaF(std::log1p(n) / logPeak);
+            tint.setAlphaF(std::min(1.0f, std::log1p(n) / logPeak * 1.15f));
             out.setPixelColor(int(cx - half) + bx, int(cy - half) + by, tint);
         }
     }
 
     QPainter p(&out);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const QColor grat(255, 255, 255, 60);
+    const QColor grat(255, 255, 255, 58);
     p.setPen(grat);
     p.setBrush(Qt::NoBrush);
     p.drawEllipse(QPointF(cx, cy), half - 0.5, half - 0.5);
+    p.setPen(QColor(255, 255, 255, 28));
+    p.drawEllipse(QPointF(cx, cy), (half - 0.5) * 0.75, (half - 0.5) * 0.75);
+    p.drawEllipse(QPointF(cx, cy), (half - 0.5) * 0.50, (half - 0.5) * 0.50);
+    p.drawEllipse(QPointF(cx, cy), (half - 0.5) * 0.25, (half - 0.5) * 0.25);
+    p.setPen(grat);
     p.drawLine(QPointF(cx, cy - half), QPointF(cx, cy + half));
     p.drawLine(QPointF(cx - half, cy), QPointF(cx + half, cy));
 
-    // Targets at 75% for the primaries and secondaries, and the skin-tone line from the same formula.
+    // Targets at 75% for the primaries and secondaries, with R/Mg/B/Cy/G/Yl labels.
+    struct Target { double r, g, b; const char *label; };
     const double sat = 0.75;
-    const double targets[6][3] = {
-        {sat, 0, 0}, {sat, 0, sat}, {0, 0, sat}, {0, sat, sat}, {0, sat, 0}, {sat, sat, 0},
+    const Target targets[6] = {
+        {sat, 0, 0, "R"}, {sat, 0, sat, "Mg"}, {0, 0, sat, "B"},
+        {0, sat, sat, "Cy"}, {0, sat, 0, "G"}, {sat, sat, 0, "Yl"},
     };
-    const double box = std::max(4.0, side / 32.0);
+    const double box = std::max(5.0, side / 30.0);
+    QFont labelFont = p.font();
+    labelFont.setPixelSize(std::max(9, side / 26));
+    labelFont.setBold(true);
+    p.setFont(labelFont);
     for (const auto &t : targets) {
-        const QPointF c = chromaOf(t[0], t[1], t[2]);
+        const QPointF c = chromaOf(t.r, t.g, t.b);
         const QPointF at(cx + c.x() * side, cy - c.y() * side);
+        p.setPen(QColor(255, 255, 255, 130));
         p.drawRect(QRectF(at.x() - box / 2, at.y() - box / 2, box, box));
+        const double len = std::max(1.0, std::hypot(c.x(), c.y()));
+        const QPointF lx = at + QPointF(c.x() / len, -c.y() / len) * (box + 7);
+        p.setPen(QColor(255, 255, 255, 195));
+        p.drawText(QRectF(lx.x() - 12, lx.y() - 8, 24, 16), Qt::AlignCenter, QLatin1String(t.label));
     }
 
+    // Skin-tone reference line (warm highlight for instant readability).
     const QPointF skin = chromaOf(224 / 255.0, 172 / 255.0, 138 / 255.0);
     const double skinLen = std::hypot(skin.x(), skin.y());
     if (skinLen > 0.0) {
         const QPointF dir(skin.x() / skinLen, -skin.y() / skinLen);
+        p.setPen(QPen(QColor(255, 190, 130, 170), 1.25));
         p.drawLine(QPointF(cx, cy), QPointF(cx, cy) + dir * half);
     }
     return out;

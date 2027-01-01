@@ -42,20 +42,35 @@ inline constexpr int kMaxExportFps = 480;
 // Full encode settings passed from the export dialog.
 struct ExportSettings
 {
+    int targetWidth = 0;  // 0 = derive from aspect ratio using targetHeight
     int targetHeight = 0; // 0 = keep project height
     // Output frame rate. 0 = follow the project fps. Rational so NTSC rates
     // (24000/1001, 30000/1001, 60000/1001) round-trip exactly.
     int fpsNum = 0;
     int fpsDen = 1;
+    QString containerOverride; // "" = auto | "mp4" | "mov" | "mkv" | "webm" | "wav" | "m4a" | "flac" | "opus" | "ac3"
     QString videoCodecId = QStringLiteral("h264");
-    QString rateControl = QStringLiteral("crf"); // "crf" | "bitrate"
+    QString rateControl = QStringLiteral("crf"); // "crf" | "vbr" | "cbr" | "bitrate"
     int crf = 18;
     int videoBitrateKbps = 12000;
     QString videoPreset = QStringLiteral("medium");
+    bool includeAudio = true;
     QString audioCodecId = QStringLiteral("aac");
     int audioBitrateKbps = 192;
+    int audioSampleRate = 0; // 0 = project rate; else 44100 | 48000 | 96000
+    int audioChannels = 2;   // 1 = Mono | 2 = Stereo
     bool audioOnly = false;
     bool gifExport = false;
+    // Color space & dynamic range / SDR->HDR conversion pipeline.
+    QString colorMode = QStringLiteral("sdr");          // "sdr" | "hdr10" | "hlg"
+    int bitDepth = 8;                                   // 8 | 10
+    QString colorSpace = QStringLiteral("bt709");       // "bt709" | "bt2020"
+    QString transferFunction = QStringLiteral("bt709"); // "bt709" | "pq" | "hlg"
+    bool sdrToHdr = false;
+    int hdrPeakNits = 1000;         // 200..4000 cd/m²
+    int hdrDiffuseWhiteNits = 203;  // 100..400 cd/m² (ITU-R BT.2408 default = 203)
+    double hdrHighlightRolloff = 0.5; // 0.0..1.0
+    double hdrShadowLift = 0.0;       // -0.5..0.5
     // Write timeline bookmarks inside the exported range as container chapters (when the container supports them).
     bool embedChapters = true;
     QString metadataTitle;
@@ -145,6 +160,11 @@ public:
                                            double seconds);
 
     static bool gifAvailable();
+    static bool isTenBitVideoCodec(const QString &videoCodecId);
+    static QVariantList containerOptions();
+    static QVariantMap checkCompatibility(const ExportSettings &settings, int projectWidth, int projectHeight);
+    static QImage previewSdrToHdr(const QImage &sdrFrame, const QString &colorMode, int peakNits,
+                                  int diffuseWhiteNits, double highlightRolloff, double shadowLift);
 
     static ExportSettings defaultSettings();
     static ExportSettings settingsFromMap(const QVariantMap &map);

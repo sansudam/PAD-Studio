@@ -30,7 +30,7 @@ enum class Group { Panel, Assets, Properties };
 
 const PanelType kPanelTypes[] = {
     {"assets", QT_TRANSLATE_NOOP("WorkspaceStore", "Assets")},
-    {"properties", QT_TRANSLATE_NOOP("WorkspaceStore", "Properties")},
+    {"properties", QT_TRANSLATE_NOOP("WorkspaceStore", "Inspector")},
     {"preview", QT_TRANSLATE_NOOP("WorkspaceStore", "Preview")},
     {"timeline", QT_TRANSLATE_NOOP("WorkspaceStore", "Timeline")},
     {"audioMixer", QT_TRANSLATE_NOOP("WorkspaceStore", "Audio Mixer")},
@@ -58,8 +58,8 @@ const PanelType kPanelTypes[] = {
     {"mediaRepair.inspector", QT_TRANSLATE_NOOP("WorkspaceStore", "Repair Inspector")},
     {"mediaRepair.report", QT_TRANSLATE_NOOP("WorkspaceStore", "Repair Report")},
     {"mediaRepair.output", QT_TRANSLATE_NOOP("WorkspaceStore", "Repair Output")},
-    {"color", QT_TRANSLATE_NOOP("WorkspaceStore", "Color")},
-    {"looks", QT_TRANSLATE_NOOP("WorkspaceStore", "Looks")},
+    {"color", QT_TRANSLATE_NOOP("WorkspaceStore", "Color Grading")},
+    {"looks", QT_TRANSLATE_NOOP("WorkspaceStore", "LUTs / Looks")},
     {"scopes", QT_TRANSLATE_NOOP("WorkspaceStore", "Scopes")},
     {"keyframes", QT_TRANSLATE_NOOP("WorkspaceStore", "Keyframes")},
     {"masking", QT_TRANSLATE_NOOP("WorkspaceStore", "Masking")},
@@ -329,6 +329,7 @@ WorkspaceStore::WorkspaceStore(QObject *parent)
     migrateCutTrim();
     migrateSourceLabBin();
     migrateSceneGraph();
+    migrateColorLayout();
     m_activeId = QSettings().value(QLatin1String(kActiveKey), QLatin1String(kDefaultId)).toString();
     fixActive();
 }
@@ -438,6 +439,24 @@ void WorkspaceStore::migrateSceneGraph()
     settings.setValue(flag, true);
 
     const QString id = QStringLiteral("procedural");
+    const auto end = std::remove_if(m_user.begin(), m_user.end(), [&](const Workspace &w) { return w.id == id; });
+    if (end != m_user.end()) {
+        m_user.erase(end, m_user.end());
+        persist();
+    }
+}
+
+// Color workspace unified Looks, Color Grading, Effects, and Inspector into one right-side tabbed panel;
+// drop any stale saved override of the preset once so existing installs receive the new layout.
+void WorkspaceStore::migrateColorLayout()
+{
+    QSettings settings;
+    const QString flag = QStringLiteral("ui/workspaces/migratedColorLayoutV3");
+    if (settings.value(flag).toBool())
+        return;
+    settings.setValue(flag, true);
+
+    const QString id = QStringLiteral("color");
     const auto end = std::remove_if(m_user.begin(), m_user.end(), [&](const Workspace &w) { return w.id == id; });
     if (end != m_user.end()) {
         m_user.erase(end, m_user.end());

@@ -241,6 +241,16 @@ PreferencesController::PreferencesController(QObject *parent)
     m_reopenLastProject = settings.value(QStringLiteral("editor/reopenLastProject"), false).toBool();
     m_commandBarEnabled = settings.value(QStringLiteral("commandBar/enabled"), true).toBool();
     m_showRailLabels = settings.value(QStringLiteral("ui/railLabels"), true).toBool();
+    m_inspectorVisible = settings.value(QStringLiteral("ui/inspectorVisible"), true).toBool();
+    m_immersiveFullscreen = settings.value(QStringLiteral("ui/immersiveFullscreen"), true).toBool();
+#ifdef Q_OS_ANDROID
+    {
+        QJniEnvironment env;
+        QJniObject::callStaticMethod<void>("org/cutwire/drift/DriftActivity", "setImmersiveMode",
+                                           "(Z)V", static_cast<jboolean>(m_immersiveFullscreen));
+        env.checkAndClearExceptions();
+    }
+#endif
     m_showTips = settings.value(QStringLiteral("ui/showTips"), true).toBool();
     m_whatYouMake = settings.value(QStringLiteral("personalize/whatYouMake")).toString();
     if (!kWhatYouMake.contains(m_whatYouMake))
@@ -513,6 +523,32 @@ void PreferencesController::setShowRailLabels(bool enabled)
     m_showRailLabels = enabled;
     QSettings().setValue(QStringLiteral("ui/railLabels"), m_showRailLabels);
     emit showRailLabelsChanged();
+}
+
+void PreferencesController::setInspectorVisible(bool visible)
+{
+    if (m_inspectorVisible == visible)
+        return;
+    m_inspectorVisible = visible;
+    QSettings().setValue(QStringLiteral("ui/inspectorVisible"), m_inspectorVisible);
+    emit inspectorVisibleChanged();
+}
+
+void PreferencesController::setImmersiveFullscreen(bool enabled)
+{
+    if (m_immersiveFullscreen == enabled)
+        return;
+    m_immersiveFullscreen = enabled;
+    QSettings().setValue(QStringLiteral("ui/immersiveFullscreen"), m_immersiveFullscreen);
+#ifdef Q_OS_ANDROID
+    {
+        QJniEnvironment env;
+        QJniObject::callStaticMethod<void>("org/cutwire/drift/DriftActivity", "setImmersiveMode",
+                                           "(Z)V", static_cast<jboolean>(m_immersiveFullscreen));
+        env.checkAndClearExceptions();
+    }
+#endif
+    emit immersiveFullscreenChanged();
 }
 
 bool PreferencesController::tipDismissed(const QString &id) const

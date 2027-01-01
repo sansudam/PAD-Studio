@@ -39,6 +39,7 @@
 #include <atomic>
 #endif
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -53,6 +54,7 @@ extern "C" {
 #include <libavutil/hwcontext.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/log.h>
+#include <libavutil/mastering_display_metadata.h>
 #include <libavutil/mem.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
@@ -292,6 +294,8 @@ const char *const kH264Vt[] = {"h264_videotoolbox", nullptr};
 const char *const kHevcVt[] = {"hevc_videotoolbox", nullptr};
 const char *const kH264MediaCodec[] = {"h264_mediacodec", nullptr};
 const char *const kHevcMediaCodec[] = {"hevc_mediacodec", nullptr};
+const char *const kAv1MediaCodec[] = {"av1_mediacodec", nullptr};
+const char *const kVp9MediaCodec[] = {"vp9_mediacodec", nullptr};
 
 const char *const kX264Presets[] = {"ultrafast", "superfast", "veryfast", "faster", "fast",
                                     "medium",    "slow",      "slower",   "veryslow", nullptr};
@@ -311,6 +315,8 @@ const VideoCodecDef kVideoCodecs[] = {
      HwBackend::Amf},
     {"av1_vaapi", "AV1 (VAAPI)", kAv1Vaapi, AV_PIX_FMT_NV12, RateMode::Crf, false, nullptr, nullptr, 30, "mp4",
      HwBackend::Vaapi},
+    {"av1_mediacodec", "AV1 (Hardware)", kAv1MediaCodec, AV_PIX_FMT_NV12, RateMode::Bitrate, false, nullptr,
+     nullptr, 0, "mp4", HwBackend::MediaCodec},
     {"av1_svt_10", "AV1 10-bit (SVT)", kLibSvtAv1, AV_PIX_FMT_YUV420P10LE, RateMode::Crf, true, kSvtPresets, "6", 35,
      "mkv"},
     {"ffv1", "FFV1", kFfv1, AV_PIX_FMT_YUV444P, RateMode::Lossless, false, nullptr, nullptr, 0, "mkv"},
@@ -331,7 +337,7 @@ const VideoCodecDef kVideoCodecs[] = {
     {"h264_mediacodec", "H.264 (Hardware)", kH264MediaCodec, AV_PIX_FMT_NV12, RateMode::Bitrate, false, nullptr,
      nullptr, 0, "mp4", HwBackend::MediaCodec},
     {"h264_10", "H.264 10-bit (x264)", kLibx264, AV_PIX_FMT_YUV420P10LE, RateMode::Crf, true, kX264Presets, "medium",
-     18, "mkv"},
+     18, "mp4"},
     {"h265", "H.265 (x265)", kLibx265, AV_PIX_FMT_YUV420P, RateMode::Crf, true, kX264Presets, "medium", 28, "mp4"},
     {"h265_nvenc", "H.265 (NVIDIA)", kHevcNvenc, AV_PIX_FMT_NV12, RateMode::Crf, true, kNvencPresets, "p4", 28, "mp4",
      HwBackend::Nvenc},
@@ -353,13 +359,15 @@ const VideoCodecDef kVideoCodecs[] = {
     {"mpeg2", "MPEG-2", kMpeg2, AV_PIX_FMT_YUV420P, RateMode::Bitrate, false, nullptr, nullptr, 0, "mkv"},
     {"vp8", "VP8", kLibvpx, AV_PIX_FMT_YUV420P, RateMode::Crf, true, kVp9CpuUsed, "4", 10, "webm"},
     {"vp9", "VP9", kLibvpxVp9, AV_PIX_FMT_YUV420P, RateMode::Crf, true, kVp9CpuUsed, "4", 32, "webm"},
+    {"vp9_mediacodec", "VP9 (Hardware)", kVp9MediaCodec, AV_PIX_FMT_NV12, RateMode::Bitrate, false, nullptr,
+     nullptr, 0, "webm", HwBackend::MediaCodec},
     {"vp9_alpha", "VP9 (alpha)", kLibvpxVp9, AV_PIX_FMT_YUVA420P, RateMode::Crf, true, kVp9CpuUsed, "4", 32,
      "webm", HwBackend::None, true},
     {"vp9_10", "VP9 10-bit", kLibvpxVp9, AV_PIX_FMT_YUV420P10LE, RateMode::Crf, true, kVp9CpuUsed, "4", 32, "webm"},
     {"dnxhr", "DNxHR", kDnxhd, AV_PIX_FMT_YUV422P, RateMode::Bitrate, false, nullptr, nullptr, 0, "mkv"},
     {"dnxhr_10", "DNxHR 10-bit", kDnxhd, AV_PIX_FMT_YUV422P10LE, RateMode::Bitrate, false, nullptr, nullptr, 0,
      "mkv"},
-    {"prores", "ProRes", kProres, AV_PIX_FMT_YUV422P10LE, RateMode::Lossless, false, nullptr, nullptr, 0, "mkv"},
+    {"prores", "ProRes", kProres, AV_PIX_FMT_YUV422P10LE, RateMode::Lossless, false, nullptr, nullptr, 0, "mov"},
     {"prores_4444", "ProRes 4444", kProres, AV_PIX_FMT_YUVA444P10LE, RateMode::Lossless, false, nullptr, nullptr,
      0, "mov", HwBackend::None, true},
     {"theora", "Theora", kLibtheora, AV_PIX_FMT_YUV420P, RateMode::Bitrate, false, nullptr, nullptr, 0, "mkv"},
@@ -370,9 +378,13 @@ const char *const kOpusEnc[] = {"libopus", "opus", nullptr};
 const char *const kMp3Enc[] = {"libmp3lame", "mp3", nullptr};
 const char *const kAc3Enc[] = {"ac3", nullptr};
 const char *const kFlacEnc[] = {"flac", nullptr};
+const char *const kWav16Enc[] = {"pcm_s16le", nullptr};
+const char *const kWav24Enc[] = {"pcm_s24le", nullptr};
 
 const AudioCodecDef kAudioCodecs[] = {
     {"aac", "AAC", kAacEnc, false, "mp4"},
+    {"wav", "WAV (PCM 16-bit)", kWav16Enc, true, "wav"},
+    {"wav24", "WAV (PCM 24-bit)", kWav24Enc, true, "wav"},
     {"opus", "Opus", kOpusEnc, false, "webm"},
     {"mp3", "MP3", kMp3Enc, false, "mp4"},
     {"ac3", "AC3", kAc3Enc, false, "mp4"},
@@ -673,6 +685,8 @@ QVariantMap videoDefToMap(const VideoCodecDef &def)
     m.insert(QStringLiteral("defaultCrf"), def.defaultCrf);
     m.insert(QStringLiteral("container"), QString::fromUtf8(def.preferredContainer));
     m.insert(QStringLiteral("hasAlpha"), def.hasAlpha);
+    const AVPixFmtDescriptor *pdesc = av_pix_fmt_desc_get(def.pixFmt);
+    m.insert(QStringLiteral("bitDepth"), (pdesc && pdesc->nb_components > 0) ? pdesc->comp[0].depth : 8);
     return m;
 }
 
@@ -701,6 +715,17 @@ void scaleSize(int projW, int projH, int targetH, int &outW, int &outH)
     outH = targetH > 0 ? targetH : projH;
     outW = static_cast<int>(std::llround(static_cast<double>(projW) * outH / projH));
     evenDims(outW, outH);
+}
+
+void resolveOutputSize(int projW, int projH, int targetW, int targetH, int &outW, int &outH)
+{
+    if (targetW > 0 && targetH > 0) {
+        outW = targetW;
+        outH = targetH;
+        evenDims(outW, outH);
+        return;
+    }
+    scaleSize(projW, projH, targetH, outW, outH);
 }
 
 void fillLimitedBlackNv12(uint8_t *y, int yStride, uint8_t *uv, int uvStride, int w, int h)
@@ -838,10 +863,17 @@ AVSampleFormat pickSampleFmt(const AVCodec *codec)
     return fmts[0];
 }
 
-void fillAudioFrame(AVFrame *frame, AVSampleFormat fmt, const float *interleaved, int samples)
+void fillAudioFrame(AVFrame *frame, AVSampleFormat fmt, const float *interleaved, int samples,
+                    int channels = 2)
 {
+    const bool mono = (channels == 1);
     if (fmt == AV_SAMPLE_FMT_FLTP) {
         auto *left = reinterpret_cast<float *>(frame->data[0]);
+        if (mono) {
+            for (int i = 0; i < samples; ++i)
+                left[i] = 0.5f * (interleaved[i * 2] + interleaved[i * 2 + 1]);
+            return;
+        }
         auto *right = reinterpret_cast<float *>(frame->data[1]);
         for (int i = 0; i < samples; ++i) {
             left[i] = interleaved[i * 2];
@@ -851,11 +883,23 @@ void fillAudioFrame(AVFrame *frame, AVSampleFormat fmt, const float *interleaved
     }
     if (fmt == AV_SAMPLE_FMT_FLT) {
         auto *dst = reinterpret_cast<float *>(frame->data[0]);
+        if (mono) {
+            for (int i = 0; i < samples; ++i)
+                dst[i] = 0.5f * (interleaved[i * 2] + interleaved[i * 2 + 1]);
+            return;
+        }
         std::memcpy(dst, interleaved, static_cast<size_t>(samples) * 2 * sizeof(float));
         return;
     }
     if (fmt == AV_SAMPLE_FMT_S16P) {
         auto *left = reinterpret_cast<int16_t *>(frame->data[0]);
+        if (mono) {
+            for (int i = 0; i < samples; ++i) {
+                const float v = 0.5f * (interleaved[i * 2] + interleaved[i * 2 + 1]);
+                left[i] = static_cast<int16_t>(qBound(-1.0f, v, 1.0f) * 32767.0f);
+            }
+            return;
+        }
         auto *right = reinterpret_cast<int16_t *>(frame->data[1]);
         for (int i = 0; i < samples; ++i) {
             left[i] = static_cast<int16_t>(qBound(-1.0f, interleaved[i * 2], 1.0f) * 32767.0f);
@@ -865,12 +909,37 @@ void fillAudioFrame(AVFrame *frame, AVSampleFormat fmt, const float *interleaved
     }
     if (fmt == AV_SAMPLE_FMT_S16) {
         auto *dst = reinterpret_cast<int16_t *>(frame->data[0]);
+        if (mono) {
+            for (int i = 0; i < samples; ++i) {
+                const float v = 0.5f * (interleaved[i * 2] + interleaved[i * 2 + 1]);
+                dst[i] = static_cast<int16_t>(qBound(-1.0f, v, 1.0f) * 32767.0f);
+            }
+            return;
+        }
         for (int i = 0; i < samples * 2; ++i)
             dst[i] = static_cast<int16_t>(qBound(-1.0f, interleaved[i], 1.0f) * 32767.0f);
         return;
     }
+    if (fmt == AV_SAMPLE_FMT_S32) {
+        auto *dst = reinterpret_cast<int32_t *>(frame->data[0]);
+        if (mono) {
+            for (int i = 0; i < samples; ++i) {
+                const float v = 0.5f * (interleaved[i * 2] + interleaved[i * 2 + 1]);
+                dst[i] = static_cast<int32_t>(qBound(-1.0f, v, 1.0f) * 2147483520.0f);
+            }
+            return;
+        }
+        for (int i = 0; i < samples * 2; ++i)
+            dst[i] = static_cast<int32_t>(qBound(-1.0f, interleaved[i], 1.0f) * 2147483520.0f);
+        return;
+    }
     // Fallback: treat as planar float.
     auto *left = reinterpret_cast<float *>(frame->data[0]);
+    if (mono) {
+        for (int i = 0; i < samples; ++i)
+            left[i] = 0.5f * (interleaved[i * 2] + interleaved[i * 2 + 1]);
+        return;
+    }
     auto *right = reinterpret_cast<float *>(frame->data[1]);
     for (int i = 0; i < samples; ++i) {
         left[i] = interleaved[i * 2];
@@ -881,6 +950,7 @@ void fillAudioFrame(AVFrame *frame, AVSampleFormat fmt, const float *interleaved
 void applyHwRateControl(AVCodecContext *vctx, const VideoCodecDef &def, const ExportSettings &settings)
 {
     const bool useCrf = settings.rateControl == QLatin1String("crf") && def.rateMode == RateMode::Crf;
+    const bool useCbr = settings.rateControl == QLatin1String("cbr");
     const int crf = settings.crf;
     AVCodecContext *const ctx = vctx;
     void *const priv = ctx->priv_data;
@@ -914,7 +984,7 @@ void applyHwRateControl(AVCodecContext *vctx, const VideoCodecDef &def, const Ex
             ctx->global_quality = crf * FF_QP2LAMBDA;
 #endif
             break;
-        // Unreachable: both MediaCodec rows are RateMode::Bitrate, so useCrf is never true.
+        // Unreachable: MediaCodec rows are RateMode::Bitrate, so useCrf is never true.
         case HwBackend::MediaCodec:
         case HwBackend::None:
             break;
@@ -922,23 +992,28 @@ void applyHwRateControl(AVCodecContext *vctx, const VideoCodecDef &def, const Ex
         return;
     }
 
-    ctx->bit_rate = static_cast<int64_t>(qMax(100, settings.videoBitrateKbps)) * 1000;
+    const int64_t bps = static_cast<int64_t>(qMax(100, settings.videoBitrateKbps)) * 1000;
+    ctx->bit_rate = bps;
+    if (useCbr) {
+        ctx->rc_min_rate = bps;
+        ctx->rc_max_rate = bps;
+        ctx->rc_buffer_size = static_cast<int>(qMin<int64_t>(bps * 2, INT_MAX / 2));
+    } else {
+        ctx->rc_max_rate = bps * 3 / 2;
+        ctx->rc_buffer_size = static_cast<int>(qMin<int64_t>(bps * 2, INT_MAX / 2));
+    }
     switch (def.hw) {
     case HwBackend::Nvenc:
-        av_opt_set(priv, "rc", "vbr", 0);
+        av_opt_set(priv, "rc", useCbr ? "cbr" : "vbr", 0);
         break;
     case HwBackend::Amf:
-        av_opt_set(priv, "rc", "vbr_peak", 0);
+        av_opt_set(priv, "rc", useCbr ? "cbr" : "vbr_peak", 0);
         break;
     case HwBackend::Vaapi:
-        av_opt_set(priv, "rc_mode", "VBR", 0);
+        av_opt_set(priv, "rc_mode", useCbr ? "CBR" : "VBR", 0);
         break;
     case HwBackend::MediaCodec:
-        // Left unset, mediacodecenc passes no bitrate-mode at all and the answer is whatever the
-        // SoC's encoder defaults to. Naming it makes the same timeline encode the same way on
-        // every device. (pts_as_dts needs no setting: it turns itself on for max_b_frames <= 0,
-        // which is how the encoder is configured.)
-        av_opt_set(priv, "bitrate_mode", "vbr", 0);
+        av_opt_set(priv, "bitrate_mode", useCbr ? "cbr" : "vbr", 0);
         break;
     case HwBackend::Qsv:
     case HwBackend::VideoToolbox:
@@ -958,15 +1033,19 @@ void applyVideoRateControl(AVCodecContext *vctx, const VideoCodecDef &def, const
 
     const QString id = QString::fromUtf8(def.id);
     const bool useCrf = settings.rateControl == QLatin1String("crf") && def.rateMode == RateMode::Crf;
+    const bool useCbr = settings.rateControl == QLatin1String("cbr");
     const bool useBitrate =
-        settings.rateControl == QLatin1String("bitrate") && def.rateMode != RateMode::Lossless;
+        (settings.rateControl == QLatin1String("bitrate") || settings.rateControl == QLatin1String("vbr")
+         || useCbr)
+        && def.rateMode != RateMode::Lossless;
 
     if (useCrf) {
         // x264 High profile cannot encode lossless (CRF 0). The export dialog
         // used to allow RF 0 and saved it, causing avcodec_open2 to fail on
         // subsequent launches. RF 1 is the highest compatible quality here.
-        const int crf = id == QLatin1String("h264") ? qBound(1, settings.crf, 51)
-                                                    : settings.crf;
+        const int crf = (id == QLatin1String("h264") || id == QLatin1String("h264_10"))
+                            ? qBound(1, settings.crf, 51)
+                            : settings.crf;
         if (id.startsWith(QLatin1String("av1"))) {
             vctx->bit_rate = 0;
             av_opt_set_int(vctx->priv_data, "crf", crf, 0);
@@ -982,7 +1061,18 @@ void applyVideoRateControl(AVCodecContext *vctx, const VideoCodecDef &def, const
     }
 
     if (useBitrate || def.rateMode == RateMode::Bitrate) {
-        vctx->bit_rate = static_cast<int64_t>(qMax(100, settings.videoBitrateKbps)) * 1000;
+        const int64_t bps = static_cast<int64_t>(qMax(100, settings.videoBitrateKbps)) * 1000;
+        vctx->bit_rate = bps;
+        if (useCbr) {
+            vctx->rc_min_rate = bps;
+            vctx->rc_max_rate = bps;
+            vctx->rc_buffer_size = static_cast<int>(qMin<int64_t>(bps * 2, INT_MAX / 2));
+            if (id.startsWith(QLatin1String("h264")) && vctx->priv_data)
+                av_opt_set(vctx->priv_data, "x264-params", "nal-hrd=cbr:force-cfr=1", 0);
+        } else {
+            vctx->rc_max_rate = bps * 3 / 2;
+            vctx->rc_buffer_size = static_cast<int>(qMin<int64_t>(bps * 2, INT_MAX / 2));
+        }
     }
 }
 
@@ -1076,6 +1166,400 @@ void applySdrBt709Tags(AVFrame *frame)
     frame->color_trc = AVCOL_TRC_BT709;
 }
 
+bool isHdrMode(const ExportSettings &settings)
+{
+    return settings.colorMode == QLatin1String("hdr10")
+           || settings.colorMode == QLatin1String("hlg");
+}
+
+void applyColorTags(AVCodecContext *vctx, const ExportSettings &settings)
+{
+    if (!vctx)
+        return;
+    vctx->color_range = AVCOL_RANGE_MPEG;
+    if (settings.colorMode == QLatin1String("hdr10")) {
+        vctx->colorspace = AVCOL_SPC_BT2020_NCL;
+        vctx->color_primaries = AVCOL_PRI_BT2020;
+        vctx->color_trc = AVCOL_TRC_SMPTE2084;
+    } else if (settings.colorMode == QLatin1String("hlg")) {
+        vctx->colorspace = AVCOL_SPC_BT2020_NCL;
+        vctx->color_primaries = AVCOL_PRI_BT2020;
+        vctx->color_trc = AVCOL_TRC_ARIB_STD_B67;
+    } else if (settings.colorSpace == QLatin1String("bt2020")) {
+        vctx->colorspace = AVCOL_SPC_BT2020_NCL;
+        vctx->color_primaries = AVCOL_PRI_BT2020;
+        vctx->color_trc = settings.transferFunction == QLatin1String("pq") ? AVCOL_TRC_SMPTE2084
+                        : settings.transferFunction == QLatin1String("hlg") ? AVCOL_TRC_ARIB_STD_B67
+                                                                            : AVCOL_TRC_BT709;
+    } else {
+        applySdrBt709Tags(vctx);
+    }
+}
+
+void applyColorTags(AVFrame *frame, const ExportSettings &settings)
+{
+    if (!frame)
+        return;
+    frame->color_range = AVCOL_RANGE_MPEG;
+    if (settings.colorMode == QLatin1String("hdr10")) {
+        frame->colorspace = AVCOL_SPC_BT2020_NCL;
+        frame->color_primaries = AVCOL_PRI_BT2020;
+        frame->color_trc = AVCOL_TRC_SMPTE2084;
+    } else if (settings.colorMode == QLatin1String("hlg")) {
+        frame->colorspace = AVCOL_SPC_BT2020_NCL;
+        frame->color_primaries = AVCOL_PRI_BT2020;
+        frame->color_trc = AVCOL_TRC_ARIB_STD_B67;
+    } else if (settings.colorSpace == QLatin1String("bt2020")) {
+        frame->colorspace = AVCOL_SPC_BT2020_NCL;
+        frame->color_primaries = AVCOL_PRI_BT2020;
+        frame->color_trc = settings.transferFunction == QLatin1String("pq") ? AVCOL_TRC_SMPTE2084
+                        : settings.transferFunction == QLatin1String("hlg") ? AVCOL_TRC_ARIB_STD_B67
+                                                                            : AVCOL_TRC_BT709;
+    } else {
+        applySdrBt709Tags(frame);
+    }
+}
+
+void attachHdrStreamMetadata(AVStream *stream, int peakNits, int maxFallNits)
+{
+    if (!stream || !stream->codecpar)
+        return;
+    const int clampedPeak = qBound(200, peakNits, 10000);
+    const int clampedFall = qBound(100, maxFallNits, clampedPeak);
+
+    auto *mdm = av_mastering_display_metadata_alloc();
+    if (mdm) {
+        // BT.2020 primaries ordered G, B, R per SMPTE ST 2086 / FFmpeg convention.
+        mdm->display_primaries[0][0] = av_make_q(170, 1000);
+        mdm->display_primaries[0][1] = av_make_q(797, 1000);
+        mdm->display_primaries[1][0] = av_make_q(131, 1000);
+        mdm->display_primaries[1][1] = av_make_q(46, 1000);
+        mdm->display_primaries[2][0] = av_make_q(708, 1000);
+        mdm->display_primaries[2][1] = av_make_q(292, 1000);
+        mdm->white_point[0] = av_make_q(3127, 10000);
+        mdm->white_point[1] = av_make_q(3290, 10000);
+        mdm->has_primaries = 1;
+        mdm->min_luminance = av_make_q(5, 1000); // 0.005 cd/m²
+        mdm->max_luminance = av_make_q(clampedPeak, 1);
+        mdm->has_luminance = 1;
+        av_packet_side_data_add(&stream->codecpar->coded_side_data,
+                                &stream->codecpar->nb_coded_side_data,
+                                AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
+                                reinterpret_cast<uint8_t *>(mdm), sizeof(*mdm), 0);
+    }
+
+    size_t cllSize = 0;
+    AVContentLightMetadata *cll = av_content_light_metadata_alloc(&cllSize);
+    if (cll) {
+        cll->MaxCLL = static_cast<unsigned>(cllSize > 0 ? clampedPeak : clampedPeak);
+        cll->MaxFALL = static_cast<unsigned>(clampedFall);
+        av_packet_side_data_add(&stream->codecpar->coded_side_data,
+                                &stream->codecpar->nb_coded_side_data,
+                                AV_PKT_DATA_CONTENT_LIGHT_LEVEL,
+                                reinterpret_cast<uint8_t *>(cll), cllSize, 0);
+    }
+}
+
+void attachHdrFrameMetadata(AVFrame *frame, int peakNits, int maxFallNits)
+{
+    if (!frame)
+        return;
+    const int clampedPeak = qBound(200, peakNits, 10000);
+    const int clampedFall = qBound(100, maxFallNits, clampedPeak);
+
+    av_frame_remove_side_data(frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
+    if (AVMasteringDisplayMetadata *mdm = av_mastering_display_metadata_create_side_data(frame)) {
+        mdm->display_primaries[0][0] = av_make_q(170, 1000);
+        mdm->display_primaries[0][1] = av_make_q(797, 1000);
+        mdm->display_primaries[1][0] = av_make_q(131, 1000);
+        mdm->display_primaries[1][1] = av_make_q(46, 1000);
+        mdm->display_primaries[2][0] = av_make_q(708, 1000);
+        mdm->display_primaries[2][1] = av_make_q(292, 1000);
+        mdm->white_point[0] = av_make_q(3127, 10000);
+        mdm->white_point[1] = av_make_q(3290, 10000);
+        mdm->has_primaries = 1;
+        mdm->min_luminance = av_make_q(5, 1000);
+        mdm->max_luminance = av_make_q(clampedPeak, 1);
+        mdm->has_luminance = 1;
+    }
+
+    av_frame_remove_side_data(frame, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL);
+    if (AVContentLightMetadata *cll = av_content_light_metadata_create_side_data(frame)) {
+        cll->MaxCLL = static_cast<unsigned>(clampedPeak);
+        cll->MaxFALL = static_cast<unsigned>(clampedFall);
+    }
+}
+
+inline float srgbToLinear(float c)
+{
+    if (c <= 0.04045f)
+        return c / 12.92f;
+    return std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+inline float linearToSrgb(float c)
+{
+    c = std::clamp(c, 0.0f, 1.0f);
+    if (c <= 0.0031308f)
+        return c * 12.92f;
+    return 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+}
+
+inline float nitsToPq(float nits)
+{
+    const float y = std::clamp(nits / 10000.0f, 0.0f, 1.0f);
+    constexpr float kM1 = 0.1593017578125f;
+    constexpr float kM2 = 78.84375f;
+    constexpr float kC1 = 0.8359375f;
+    constexpr float kC2 = 18.8515625f;
+    constexpr float kC3 = 18.6875f;
+    const float ym1 = std::pow(y, kM1);
+    return std::pow((kC1 + kC2 * ym1) / (1.0f + kC3 * ym1), kM2);
+}
+
+inline float nitsToHlg(float nits, float peakNits)
+{
+    const float e = std::clamp(nits / std::max(peakNits, 1.0f), 0.0f, 1.0f);
+    constexpr float kA = 0.17883277f;
+    constexpr float kB = 0.28466892f;
+    constexpr float kC = 0.55991073f;
+    if (e <= (1.0f / 12.0f))
+        return std::sqrt(3.0f * e);
+    return kA * std::log(12.0f * e - kB) + kC;
+}
+
+struct HdrLut
+{
+    float sdrToLinear[256];
+};
+
+const HdrLut &sharedHdrLut()
+{
+    static const HdrLut lut = [] {
+        HdrLut l{};
+        for (int i = 0; i < 256; ++i)
+            l.sdrToLinear[i] = srgbToLinear(static_cast<float>(i) / 255.0f);
+        return l;
+    }();
+    return lut;
+}
+
+// Maps an SDR linear channel [0..1] to HDR linear luminance (nits), applying shadow lift
+// and smooth highlight headroom expansion from diffuseWhiteNits toward peakNits.
+inline float expandSdrLinearToNits(float lin, float diffuseNits, float peakNits,
+                                   float highlightRolloff, float shadowLift, bool expand)
+{
+    lin = std::clamp(lin, 0.0f, 1.0f);
+    if (shadowLift != 0.0f) {
+        const float gamma = std::exp(-shadowLift * 0.65f);
+        lin = std::pow(lin, gamma);
+    }
+    if (!expand || peakNits <= diffuseNits)
+        return lin * diffuseNits;
+    constexpr float kKnee = 0.55f;
+    if (lin <= kKnee)
+        return lin * diffuseNits;
+    const float t = std::clamp((lin - kKnee) / (1.0f - kKnee), 0.0f, 1.0f);
+    // rolloff = 0 expands highlights boldly; rolloff = 1 eases gently into peak headroom.
+    const float shaped = std::pow(t, 1.0f + 1.5f * std::clamp(highlightRolloff, 0.0f, 1.0f));
+    return kKnee * diffuseNits + shaped * (peakNits - kKnee * diffuseNits);
+}
+
+// Converts an RGBA8 sRGB/BT.709 QImage into a BT.2020 NCL HDR10 (PQ) or HLG AVFrame.
+// Supports YUV420P10LE, YUV422P10LE, YUV420P, and NV12.
+bool convertRgbaToHdrFrame(const QImage &srcRgba, AVFrame *dst, const ExportSettings &settings,
+                           int *maxCllOut = nullptr, int *maxFallOut = nullptr)
+{
+    if (!dst || srcRgba.isNull())
+        return false;
+    const int w = dst->width;
+    const int h = dst->height;
+    if (srcRgba.width() != w || srcRgba.height() != h)
+        return false;
+
+    const auto &lut = sharedHdrLut();
+    const bool usePq = (settings.colorMode == QLatin1String("hdr10"))
+                       || (settings.colorMode != QLatin1String("hlg")
+                           && settings.transferFunction == QLatin1String("pq"));
+    const bool useHlg = (settings.colorMode == QLatin1String("hlg"))
+                        || (!usePq && settings.transferFunction == QLatin1String("hlg"));
+    const bool expand = settings.sdrToHdr || isHdrMode(settings);
+    const float diffuseNits = static_cast<float>(qBound(100, settings.hdrDiffuseWhiteNits, 400));
+    const float peakNits = std::max(diffuseNits, static_cast<float>(qBound(200, settings.hdrPeakNits, 4000)));
+    const float rolloff = static_cast<float>(qBound(0.0, settings.hdrHighlightRolloff, 1.0));
+    const float shadowLift = static_cast<float>(qBound(-0.5, settings.hdrShadowLift, 0.5));
+
+    // Per-pixel non-linear BT.2020 encoded RGB cached briefly for chroma subsampling.
+    const size_t pxCount = static_cast<size_t>(w) * static_cast<size_t>(h);
+    std::vector<float> rEnc(pxCount);
+    std::vector<float> gEnc(pxCount);
+    std::vector<float> bEnc(pxCount);
+
+    double sumLumaNits = 0.0;
+    float maxNits = 0.0f;
+
+    for (int y = 0; y < h; ++y) {
+        const uint8_t *row = srcRgba.constScanLine(y);
+        const size_t rowBase = static_cast<size_t>(y) * static_cast<size_t>(w);
+        for (int x = 0; x < w; ++x) {
+            const float rl = lut.sdrToLinear[row[x * 4 + 0]];
+            const float gl = lut.sdrToLinear[row[x * 4 + 1]];
+            const float bl = lut.sdrToLinear[row[x * 4 + 2]];
+
+            // Map linear BT.709 into target HDR luminance (nits).
+            const float rn = expandSdrLinearToNits(rl, diffuseNits, peakNits, rolloff, shadowLift, expand);
+            const float gn = expandSdrLinearToNits(gl, diffuseNits, peakNits, rolloff, shadowLift, expand);
+            const float bn = expandSdrLinearToNits(bl, diffuseNits, peakNits, rolloff, shadowLift, expand);
+
+            // ITU-R BT.709 -> BT.2020 linear gamut matrix (row sums == 1.0000000).
+            float r20 = 0.6274039f * rn + 0.3292830f * gn + 0.0433131f * bn;
+            float g20 = 0.0690973f * rn + 0.9195404f * gn + 0.0113623f * bn;
+            float b20 = 0.0163914f * rn + 0.0880133f * gn + 0.8955953f * bn;
+
+            r20 = std::clamp(r20, 0.0f, peakNits);
+            g20 = std::clamp(g20, 0.0f, peakNits);
+            b20 = std::clamp(b20, 0.0f, peakNits);
+
+            const float pxPeak = std::max({r20, g20, b20});
+            if (pxPeak > maxNits)
+                maxNits = pxPeak;
+            sumLumaNits += static_cast<double>(0.2627f * r20 + 0.6780f * g20 + 0.0593f * b20);
+
+            if (usePq) {
+                rEnc[rowBase + x] = nitsToPq(r20);
+                gEnc[rowBase + x] = nitsToPq(g20);
+                bEnc[rowBase + x] = nitsToPq(b20);
+            } else if (useHlg) {
+                rEnc[rowBase + x] = nitsToHlg(r20, peakNits);
+                gEnc[rowBase + x] = nitsToHlg(g20, peakNits);
+                bEnc[rowBase + x] = nitsToHlg(b20, peakNits);
+            } else {
+                // BT.2020 NCL with sRGB/709 transfer.
+                rEnc[rowBase + x] = linearToSrgb(r20 / std::max(diffuseNits, 1.0f));
+                gEnc[rowBase + x] = linearToSrgb(g20 / std::max(diffuseNits, 1.0f));
+                bEnc[rowBase + x] = linearToSrgb(b20 / std::max(diffuseNits, 1.0f));
+            }
+        }
+    }
+
+    if (maxCllOut)
+        *maxCllOut = qBound(100, static_cast<int>(std::llround(maxNits)), static_cast<int>(peakNits));
+    if (maxFallOut)
+        *maxFallOut = qBound(50, static_cast<int>(std::llround(sumLumaNits / std::max<size_t>(1, pxCount))),
+                             static_cast<int>(peakNits));
+
+    const auto toY = [](float r, float g, float b) -> float {
+        return 0.2627f * r + 0.6780f * g + 0.0593f * b;
+    };
+    const auto toCb = [](float b, float y) -> float { return (b - y) / 1.8814f; };
+    const auto toCr = [](float r, float y) -> float { return (r - y) / 1.4746f; };
+
+    const auto fmt = static_cast<AVPixelFormat>(dst->format);
+    if (fmt == AV_PIX_FMT_YUV420P10LE) {
+        for (int y = 0; y < h; ++y) {
+            auto *yDst = reinterpret_cast<uint16_t *>(dst->data[0] + y * dst->linesize[0]);
+            const size_t base = static_cast<size_t>(y) * static_cast<size_t>(w);
+            for (int x = 0; x < w; ++x) {
+                const float yv = toY(rEnc[base + x], gEnc[base + x], bEnc[base + x]);
+                yDst[x] = static_cast<uint16_t>(qBound(64, static_cast<int>(std::llround(64.0f + 876.0f * yv)), 940));
+            }
+        }
+        for (int cy = 0; cy < h / 2; ++cy) {
+            auto *uDst = reinterpret_cast<uint16_t *>(dst->data[1] + cy * dst->linesize[1]);
+            auto *vDst = reinterpret_cast<uint16_t *>(dst->data[2] + cy * dst->linesize[2]);
+            const size_t r0 = static_cast<size_t>(cy * 2) * static_cast<size_t>(w);
+            const size_t r1 = static_cast<size_t>(cy * 2 + 1) * static_cast<size_t>(w);
+            for (int cx = 0; cx < w / 2; ++cx) {
+                const int x0 = cx * 2;
+                const int x1 = x0 + 1;
+                const float ra = 0.25f * (rEnc[r0 + x0] + rEnc[r0 + x1] + rEnc[r1 + x0] + rEnc[r1 + x1]);
+                const float ga = 0.25f * (gEnc[r0 + x0] + gEnc[r0 + x1] + gEnc[r1 + x0] + gEnc[r1 + x1]);
+                const float ba = 0.25f * (bEnc[r0 + x0] + bEnc[r0 + x1] + bEnc[r1 + x0] + bEnc[r1 + x1]);
+                const float ya = toY(ra, ga, ba);
+                uDst[cx] = static_cast<uint16_t>(
+                    qBound(64, static_cast<int>(std::llround(512.0f + 896.0f * toCb(ba, ya))), 960));
+                vDst[cx] = static_cast<uint16_t>(
+                    qBound(64, static_cast<int>(std::llround(512.0f + 896.0f * toCr(ra, ya))), 960));
+            }
+        }
+        return true;
+    }
+
+    if (fmt == AV_PIX_FMT_YUV422P10LE) {
+        for (int y = 0; y < h; ++y) {
+            auto *yDst = reinterpret_cast<uint16_t *>(dst->data[0] + y * dst->linesize[0]);
+            auto *uDst = reinterpret_cast<uint16_t *>(dst->data[1] + y * dst->linesize[1]);
+            auto *vDst = reinterpret_cast<uint16_t *>(dst->data[2] + y * dst->linesize[2]);
+            const size_t base = static_cast<size_t>(y) * static_cast<size_t>(w);
+            for (int x = 0; x < w; ++x) {
+                const float yv = toY(rEnc[base + x], gEnc[base + x], bEnc[base + x]);
+                yDst[x] = static_cast<uint16_t>(qBound(64, static_cast<int>(std::llround(64.0f + 876.0f * yv)), 940));
+            }
+            for (int cx = 0; cx < w / 2; ++cx) {
+                const int x0 = cx * 2;
+                const int x1 = x0 + 1;
+                const float ra = 0.5f * (rEnc[base + x0] + rEnc[base + x1]);
+                const float ga = 0.5f * (gEnc[base + x0] + gEnc[base + x1]);
+                const float ba = 0.5f * (bEnc[base + x0] + bEnc[base + x1]);
+                const float ya = toY(ra, ga, ba);
+                uDst[cx] = static_cast<uint16_t>(
+                    qBound(64, static_cast<int>(std::llround(512.0f + 896.0f * toCb(ba, ya))), 960));
+                vDst[cx] = static_cast<uint16_t>(
+                    qBound(64, static_cast<int>(std::llround(512.0f + 896.0f * toCr(ra, ya))), 960));
+            }
+        }
+        return true;
+    }
+
+    if (fmt == AV_PIX_FMT_YUV420P || fmt == AV_PIX_FMT_NV12) {
+        for (int y = 0; y < h; ++y) {
+            uint8_t *yDst = dst->data[0] + y * dst->linesize[0];
+            const size_t base = static_cast<size_t>(y) * static_cast<size_t>(w);
+            for (int x = 0; x < w; ++x) {
+                const float yv = toY(rEnc[base + x], gEnc[base + x], bEnc[base + x]);
+                yDst[x] = static_cast<uint8_t>(qBound(16, static_cast<int>(std::llround(16.0f + 219.0f * yv)), 235));
+            }
+        }
+        for (int cy = 0; cy < h / 2; ++cy) {
+            const size_t r0 = static_cast<size_t>(cy * 2) * static_cast<size_t>(w);
+            const size_t r1 = static_cast<size_t>(cy * 2 + 1) * static_cast<size_t>(w);
+            if (fmt == AV_PIX_FMT_NV12) {
+                uint8_t *uvDst = dst->data[1] + cy * dst->linesize[1];
+                for (int cx = 0; cx < w / 2; ++cx) {
+                    const int x0 = cx * 2;
+                    const int x1 = x0 + 1;
+                    const float ra = 0.25f * (rEnc[r0 + x0] + rEnc[r0 + x1] + rEnc[r1 + x0] + rEnc[r1 + x1]);
+                    const float ga = 0.25f * (gEnc[r0 + x0] + gEnc[r0 + x1] + gEnc[r1 + x0] + gEnc[r1 + x1]);
+                    const float ba = 0.25f * (bEnc[r0 + x0] + bEnc[r0 + x1] + bEnc[r1 + x0] + bEnc[r1 + x1]);
+                    const float ya = toY(ra, ga, ba);
+                    uvDst[cx * 2] = static_cast<uint8_t>(
+                        qBound(16, static_cast<int>(std::llround(128.0f + 224.0f * toCb(ba, ya))), 240));
+                    uvDst[cx * 2 + 1] = static_cast<uint8_t>(
+                        qBound(16, static_cast<int>(std::llround(128.0f + 224.0f * toCr(ra, ya))), 240));
+                }
+            } else {
+                uint8_t *uDst = dst->data[1] + cy * dst->linesize[1];
+                uint8_t *vDst = dst->data[2] + cy * dst->linesize[2];
+                for (int cx = 0; cx < w / 2; ++cx) {
+                    const int x0 = cx * 2;
+                    const int x1 = x0 + 1;
+                    const float ra = 0.25f * (rEnc[r0 + x0] + rEnc[r0 + x1] + rEnc[r1 + x0] + rEnc[r1 + x1]);
+                    const float ga = 0.25f * (gEnc[r0 + x0] + gEnc[r0 + x1] + gEnc[r1 + x0] + gEnc[r1 + x1]);
+                    const float ba = 0.25f * (bEnc[r0 + x0] + bEnc[r0 + x1] + bEnc[r1 + x0] + bEnc[r1 + x1]);
+                    const float ya = toY(ra, ga, ba);
+                    uDst[cx] = static_cast<uint8_t>(
+                        qBound(16, static_cast<int>(std::llround(128.0f + 224.0f * toCb(ba, ya))), 240));
+                    vDst[cx] = static_cast<uint8_t>(
+                        qBound(16, static_cast<int>(std::llround(128.0f + 224.0f * toCr(ra, ya))), 240));
+                }
+            }
+        }
+        return true;
+    }
+
+    return false;
+}
+
 // RGB (full) → YUV (limited) with BT.709 coefficients. Without this, swscale
 // defaults to BT.601 and players that assume BT.709 for HD shift the hues.
 bool configureExportSws(SwsContext *sws)
@@ -1144,7 +1628,10 @@ void attachChapters(AVFormatContext *fmt, const drift::Project &project,
     if (!acodec)
         return std::unexpected(QStringLiteral("Selected audio encoder is not available"));
 
-    const int sampleRate = project.sampleRate() > 0 ? project.sampleRate() : 48000;
+    const int sampleRate = settings.audioSampleRate > 0
+                               ? settings.audioSampleRate
+                               : (project.sampleRate() > 0 ? project.sampleRate() : 48000);
+    const int channels = (settings.audioChannels == 1) ? 1 : 2;
     drift::TimeUs rangeStartUs = 0;
     drift::TimeUs rangeEndUs = 0;
     QString error;
@@ -1169,7 +1656,9 @@ void attachChapters(AVFormatContext *fmt, const drift::Project &project,
     AVFormatContext *rawFmt = nullptr;
     avformat_alloc_output_context2(&rawFmt, nullptr, nullptr, outUtf8.constData());
     if (!rawFmt) {
-        const QString container = Exporter::preferredAudioOnlyContainer(settings.audioCodecId);
+        const QString container = !settings.containerOverride.isEmpty()
+                                      ? settings.containerOverride
+                                      : Exporter::preferredAudioOnlyContainer(settings.audioCodecId);
         const QByteArray muxer = audioOnlyMuxerName(container);
         avformat_alloc_output_context2(&rawFmt, nullptr, muxer.constData(), outUtf8.constData());
     }
@@ -1195,7 +1684,7 @@ void attachChapters(AVFormatContext *fmt, const drift::Project &project,
         const AVSampleFormat audioFmt = pickSampleFmt(acodec);
         actx->sample_fmt = audioFmt;
         actx->sample_rate = sampleRate;
-        av_channel_layout_default(&actx->ch_layout, 2);
+        av_channel_layout_default(&actx->ch_layout, channels);
         if (!adef->lossless)
             actx->bit_rate = static_cast<int64_t>(qMax(32, settings.audioBitrateKbps)) * 1000;
         actx->time_base = AVRational{1, sampleRate};
@@ -1259,7 +1748,7 @@ void attachChapters(AVFormatContext *fmt, const drift::Project &project,
                     return false;
                 }
                 aframe->nb_samples = frameSize;
-                fillAudioFrame(aframe.get(), audioFmt, audioBuffer.data(), frameSize);
+                fillAudioFrame(aframe.get(), audioFmt, audioBuffer.data(), frameSize, channels);
                 aframe->pts = audioPts;
                 audioPts += frameSize;
                 if (auto r = encodeWriteFrame(fmt.get(), actx.get(), astream, aframe.get(), pkt.get()); !r) {
@@ -1275,7 +1764,7 @@ void attachChapters(AVFormatContext *fmt, const drift::Project &project,
                     return false;
                 }
                 aframe->nb_samples = remaining;
-                fillAudioFrame(aframe.get(), audioFmt, audioBuffer.data(), remaining);
+                fillAudioFrame(aframe.get(), audioFmt, audioBuffer.data(), remaining, channels);
                 aframe->pts = audioPts;
                 audioPts += remaining;
                 if (auto r = encodeWriteFrame(fmt.get(), actx.get(), astream, aframe.get(), pkt.get()); !r) {
@@ -1642,10 +2131,15 @@ cleanup:
                      ? QStringLiteral("gif")
                      : settings.audioOnly
                            ? Exporter::defaultSuffix(
-                                 Exporter::preferredAudioOnlyContainer(settings.audioCodecId), true)
+                                 !settings.containerOverride.isEmpty()
+                                     ? settings.containerOverride
+                                     : Exporter::preferredAudioOnlyContainer(settings.audioCodecId),
+                                 true)
                            : Exporter::defaultSuffix(
-                                 Exporter::preferredContainer(settings.videoCodecId,
-                                                              settings.audioCodecId),
+                                 !settings.containerOverride.isEmpty()
+                                     ? settings.containerOverride
+                                     : Exporter::preferredContainer(settings.videoCodecId,
+                                                                    settings.audioCodecId),
                                  false);
     }
 
@@ -1733,6 +2227,8 @@ const QList<ExportScalePreset> &Exporter::scalePresets()
 {
     static const QList<ExportScalePreset> kPresets = {
         {QStringLiteral("source"), QStringLiteral("Same as project"), 0, 16000},
+        {QStringLiteral("2160p"), QStringLiteral("4K UHD (2160p)"), 2160, 40000},
+        {QStringLiteral("1440p"), QStringLiteral("2K (1440p)"), 1440, 22000},
         {QStringLiteral("1080p"), QStringLiteral("1080p"), 1080, 12000},
         {QStringLiteral("720p"), QStringLiteral("720p"), 720, 8000},
         {QStringLiteral("480p"), QStringLiteral("480p"), 480, 4000},
@@ -1828,6 +2324,8 @@ QString Exporter::preferredAudioOnlyContainer(const QString &audioCodecId)
 {
     if (audioCodecId == QLatin1String("aac"))
         return QStringLiteral("m4a");
+    if (audioCodecId == QLatin1String("wav") || audioCodecId == QLatin1String("wav24"))
+        return QStringLiteral("wav");
     if (audioCodecId == QLatin1String("mp3"))
         return QStringLiteral("mp3");
     if (audioCodecId == QLatin1String("opus"))
@@ -1844,6 +2342,8 @@ QStringList Exporter::saveFilters(const QString &container, bool audioOnly)
     if (audioOnly) {
         if (container == QLatin1String("m4a"))
             return {QStringLiteral("AAC audio (*.m4a)")};
+        if (container == QLatin1String("wav"))
+            return {QStringLiteral("WAV audio (*.wav)")};
         if (container == QLatin1String("mp3"))
             return {QStringLiteral("MP3 audio (*.mp3)")};
         if (container == QLatin1String("opus"))
@@ -1857,12 +2357,13 @@ QStringList Exporter::saveFilters(const QString &container, bool audioOnly)
     if (container == QLatin1String("webm"))
         return {QStringLiteral("WebM video (*.webm)")};
     if (container == QLatin1String("mov"))
-        return {QStringLiteral("QuickTime video (*.mov)")};
+        return {QStringLiteral("QuickTime video (*.mov)"), QStringLiteral("MP4 video (*.mp4)")};
     if (container == QLatin1String("gif"))
         return {QStringLiteral("GIF image (*.gif)")};
     if (container == QLatin1String("mkv"))
         return {QStringLiteral("Matroska video (*.mkv)"), QStringLiteral("MP4 video (*.mp4)")};
-    return {QStringLiteral("MP4 video (*.mp4)"), QStringLiteral("Matroska video (*.mkv)")};
+    return {QStringLiteral("MP4 video (*.mp4)"), QStringLiteral("QuickTime video (*.mov)"),
+            QStringLiteral("Matroska video (*.mkv)")};
 }
 
 QString Exporter::defaultSuffix(const QString &container, bool audioOnly)
@@ -1870,6 +2371,8 @@ QString Exporter::defaultSuffix(const QString &container, bool audioOnly)
     if (audioOnly) {
         if (container == QLatin1String("m4a"))
             return QStringLiteral("m4a");
+        if (container == QLatin1String("wav"))
+            return QStringLiteral("wav");
         if (container == QLatin1String("mp3"))
             return QStringLiteral("mp3");
         if (container == QLatin1String("opus"))
@@ -2051,6 +2554,161 @@ bool Exporter::gifAvailable()
     return avcodec_find_encoder(AV_CODEC_ID_GIF) != nullptr;
 }
 
+bool Exporter::isTenBitVideoCodec(const QString &videoCodecId)
+{
+    const VideoCodecDef *def = findVideoDef(videoCodecId);
+    if (!def)
+        return false;
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(def->pixFmt);
+    return desc && desc->nb_components > 0 && desc->comp[0].depth >= 10;
+}
+
+QVariantList Exporter::containerOptions()
+{
+    return {
+        QVariantMap{{QStringLiteral("id"), QString()}, {QStringLiteral("label"), QStringLiteral("Auto (recommended)")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("mp4")}, {QStringLiteral("label"), QStringLiteral("MP4 (.mp4)")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("mov")}, {QStringLiteral("label"), QStringLiteral("MOV / QuickTime (.mov)")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("mkv")}, {QStringLiteral("label"), QStringLiteral("MKV / Matroska (.mkv)")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("webm")}, {QStringLiteral("label"), QStringLiteral("WebM (.webm)")}},
+    };
+}
+
+QVariantMap Exporter::checkCompatibility(const ExportSettings &settings, int projectWidth, int projectHeight)
+{
+    QStringList warnings;
+    QStringList errors;
+    bool hdrSupported = false;
+    bool is10Bit = false;
+    QString encoderName;
+
+    if (settings.audioOnly) {
+        const AudioCodecDef *adef = findAudioDef(settings.audioCodecId);
+        const AVCodec *aenc = adef ? findEncoder(adef->encoderNames) : nullptr;
+        if (!aenc) {
+            errors.append(QStringLiteral("Audio encoder '%1' is not available in this build.")
+                              .arg(adef ? QString::fromUtf8(adef->label) : settings.audioCodecId));
+        } else {
+            encoderName = QString::fromUtf8(aenc->name);
+        }
+    } else if (!settings.gifExport) {
+        const QVariantMap vm = videoCodecById(settings.videoCodecId);
+        encoderName = vm.value(QStringLiteral("encoderName")).toString();
+        is10Bit = vm.value(QStringLiteral("bitDepth"), 8).toInt() >= 10;
+        if (!vm.value(QStringLiteral("available")).toBool()) {
+            errors.append(QStringLiteral("Video encoder '%1' is not available on this device/build.")
+                              .arg(vm.value(QStringLiteral("label"), settings.videoCodecId).toString()));
+        }
+        if (settings.includeAudio) {
+            const QVariantMap am = audioCodecById(settings.audioCodecId);
+            if (!am.value(QStringLiteral("available")).toBool()) {
+                errors.append(QStringLiteral("Audio encoder '%1' is not available in this build.")
+                                  .arg(am.value(QStringLiteral("label"), settings.audioCodecId).toString()));
+            }
+        }
+        const QString container = !settings.containerOverride.isEmpty()
+                                      ? settings.containerOverride
+                                      : preferredContainer(settings.videoCodecId, settings.audioCodecId);
+        if (container == QLatin1String("webm")
+            && !settings.videoCodecId.startsWith(QLatin1String("vp"))
+            && !settings.videoCodecId.startsWith(QLatin1String("av1"))) {
+            warnings.append(QStringLiteral("WebM only supports VP8/VP9/AV1 video. Consider MP4 or MKV."));
+        }
+        if (container == QLatin1String("mp4") && settings.videoCodecId.startsWith(QLatin1String("prores"))) {
+            warnings.append(QStringLiteral("ProRes works best in MOV (.mov) instead of MP4."));
+        }
+        if (container == QLatin1String("mp4") && settings.includeAudio
+            && (settings.audioCodecId == QLatin1String("wav")
+                || settings.audioCodecId == QLatin1String("wav24"))) {
+            warnings.append(QStringLiteral("Uncompressed WAV audio is best paired with MOV or MKV."));
+        }
+        int outW = 0, outH = 0;
+        resolveOutputSize(qMax(1, projectWidth), qMax(1, projectHeight),
+                          settings.targetWidth, settings.targetHeight, outW, outH);
+        if (qMax(outW, outH) > 4096) {
+            warnings.append(QStringLiteral("%1×%2 exceeds 4K; hardware encoders may reject it or run slowly on tablets.")
+                                .arg(outW)
+                                .arg(outH));
+        }
+        if (isHdrMode(settings) || settings.sdrToHdr) {
+            hdrSupported = is10Bit;
+            if (!is10Bit) {
+                warnings.append(QStringLiteral(
+                    "Selected encoder is 8-bit. For true 10-bit HDR10/HLG without banding, select "
+                    "H.264 10-bit (x264), ProRes, or DNxHR 10-bit."));
+            }
+            if (settings.sdrToHdr) {
+                warnings.append(QStringLiteral(
+                    "SDR→HDR maps Rec.709 into Rec.2020 %1 headroom (%2 nits). It cannot invent "
+                    "clipped highlight detail absent from the SDR source.")
+                                    .arg(settings.colorMode == QLatin1String("hlg") ? QStringLiteral("HLG")
+                                                                                    : QStringLiteral("PQ"))
+                                    .arg(settings.hdrPeakNits));
+            }
+        }
+    }
+
+    return QVariantMap{
+        {QStringLiteral("ok"), errors.isEmpty()},
+        {QStringLiteral("warnings"), warnings},
+        {QStringLiteral("errors"), errors},
+        {QStringLiteral("encoderName"), encoderName},
+        {QStringLiteral("is10Bit"), is10Bit},
+        {QStringLiteral("hdrSupported"), hdrSupported},
+    };
+}
+
+QImage Exporter::previewSdrToHdr(const QImage &sdrFrame, const QString &colorMode, int peakNits,
+                                 int diffuseWhiteNits, double highlightRolloff, double shadowLift)
+{
+    if (sdrFrame.isNull())
+        return {};
+    QImage src = sdrFrame.convertToFormat(QImage::Format_RGBA8888);
+    if (src.width() > 640)
+        src = src.scaledToWidth(640, Qt::SmoothTransformation);
+    const int w = src.width();
+    const int h = src.height();
+    QImage out(w, h, QImage::Format_RGBA8888);
+
+    const auto &lut = sharedHdrLut();
+    const float diffuse = static_cast<float>(qBound(100, diffuseWhiteNits, 400));
+    const float peak = std::max(diffuse, static_cast<float>(qBound(200, peakNits, 4000)));
+    const float rolloff = static_cast<float>(qBound(0.0, highlightRolloff, 1.0));
+    const float lift = static_cast<float>(qBound(-0.5, shadowLift, 0.5));
+    const bool isHlg = colorMode == QLatin1String("hlg");
+
+    // Visual SDR-display simulation of the HDR expansion curve (highlights lifted relative
+    // to diffuse white, wider gamut saturation gently previewed via BT.709->BT.2020->tone-map).
+    const float normScale = 1.0f / std::max(diffuse, 1.0f);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t *sr = src.constScanLine(y);
+        uint8_t *dr = out.scanLine(y);
+        for (int x = 0; x < w; ++x) {
+            const float rl = lut.sdrToLinear[sr[x * 4 + 0]];
+            const float gl = lut.sdrToLinear[sr[x * 4 + 1]];
+            const float bl = lut.sdrToLinear[sr[x * 4 + 2]];
+
+            float rn = expandSdrLinearToNits(rl, diffuse, peak, rolloff, lift, true) * normScale;
+            float gn = expandSdrLinearToNits(gl, diffuse, peak, rolloff, lift, true) * normScale;
+            float bn = expandSdrLinearToNits(bl, diffuse, peak, rolloff, lift, true) * normScale;
+
+            // Soft Reinhard-style display roll-off so 203..peak nits remain distinguishable on SDR UI.
+            const float gain = isHlg ? 0.92f : 1.0f;
+            const float headRatio = peak / std::max(diffuse, 1.0f);
+            const float whitePt = std::max(1.0f, headRatio);
+            const auto roll = [whitePt, gain](float v) -> float {
+                v *= gain;
+                return (v * (1.0f + v / (whitePt * whitePt))) / (1.0f + v * 0.45f);
+            };
+            dr[x * 4 + 0] = static_cast<uint8_t>(qBound(0, static_cast<int>(std::llround(linearToSrgb(roll(rn)) * 255.0f)), 255));
+            dr[x * 4 + 1] = static_cast<uint8_t>(qBound(0, static_cast<int>(std::llround(linearToSrgb(roll(gn)) * 255.0f)), 255));
+            dr[x * 4 + 2] = static_cast<uint8_t>(qBound(0, static_cast<int>(std::llround(linearToSrgb(roll(bn)) * 255.0f)), 255));
+            dr[x * 4 + 3] = 255;
+        }
+    }
+    return out;
+}
+
 ExportSettings Exporter::defaultSettings()
 {
     ExportSettings s;
@@ -2092,6 +2750,8 @@ ExportSettings Exporter::defaultSettings()
 ExportSettings Exporter::settingsFromMap(const QVariantMap &map)
 {
     ExportSettings s = defaultSettings();
+    if (map.contains(QStringLiteral("targetWidth")))
+        s.targetWidth = map.value(QStringLiteral("targetWidth")).toInt();
     if (map.contains(QStringLiteral("targetHeight")))
         s.targetHeight = map.value(QStringLiteral("targetHeight")).toInt();
     if (map.contains(QStringLiteral("fpsNum")))
@@ -2107,6 +2767,8 @@ ExportSettings Exporter::settingsFromMap(const QVariantMap &map)
         s.fpsNum = kMaxExportFps;
         s.fpsDen = 1;
     }
+    if (map.contains(QStringLiteral("containerOverride")))
+        s.containerOverride = map.value(QStringLiteral("containerOverride")).toString();
     if (map.contains(QStringLiteral("videoCodecId")))
         s.videoCodecId = map.value(QStringLiteral("videoCodecId")).toString();
     if (map.contains(QStringLiteral("rateControl")))
@@ -2117,14 +2779,38 @@ ExportSettings Exporter::settingsFromMap(const QVariantMap &map)
         s.videoBitrateKbps = map.value(QStringLiteral("videoBitrateKbps")).toInt();
     if (map.contains(QStringLiteral("videoPreset")))
         s.videoPreset = map.value(QStringLiteral("videoPreset")).toString();
+    if (map.contains(QStringLiteral("includeAudio")))
+        s.includeAudio = map.value(QStringLiteral("includeAudio")).toBool();
     if (map.contains(QStringLiteral("audioCodecId")))
         s.audioCodecId = map.value(QStringLiteral("audioCodecId")).toString();
     if (map.contains(QStringLiteral("audioBitrateKbps")))
         s.audioBitrateKbps = map.value(QStringLiteral("audioBitrateKbps")).toInt();
+    if (map.contains(QStringLiteral("audioSampleRate")))
+        s.audioSampleRate = map.value(QStringLiteral("audioSampleRate")).toInt();
+    if (map.contains(QStringLiteral("audioChannels")))
+        s.audioChannels = qBound(1, map.value(QStringLiteral("audioChannels")).toInt(), 2);
     if (map.contains(QStringLiteral("audioOnly")))
         s.audioOnly = map.value(QStringLiteral("audioOnly")).toBool();
     if (map.contains(QStringLiteral("gifExport")))
         s.gifExport = map.value(QStringLiteral("gifExport")).toBool();
+    if (map.contains(QStringLiteral("colorMode")))
+        s.colorMode = map.value(QStringLiteral("colorMode")).toString();
+    if (map.contains(QStringLiteral("bitDepth")))
+        s.bitDepth = map.value(QStringLiteral("bitDepth")).toInt();
+    if (map.contains(QStringLiteral("colorSpace")))
+        s.colorSpace = map.value(QStringLiteral("colorSpace")).toString();
+    if (map.contains(QStringLiteral("transferFunction")))
+        s.transferFunction = map.value(QStringLiteral("transferFunction")).toString();
+    if (map.contains(QStringLiteral("sdrToHdr")))
+        s.sdrToHdr = map.value(QStringLiteral("sdrToHdr")).toBool();
+    if (map.contains(QStringLiteral("hdrPeakNits")))
+        s.hdrPeakNits = qBound(200, map.value(QStringLiteral("hdrPeakNits")).toInt(), 4000);
+    if (map.contains(QStringLiteral("hdrDiffuseWhiteNits")))
+        s.hdrDiffuseWhiteNits = qBound(100, map.value(QStringLiteral("hdrDiffuseWhiteNits")).toInt(), 400);
+    if (map.contains(QStringLiteral("hdrHighlightRolloff")))
+        s.hdrHighlightRolloff = qBound(0.0, map.value(QStringLiteral("hdrHighlightRolloff")).toDouble(), 1.0);
+    if (map.contains(QStringLiteral("hdrShadowLift")))
+        s.hdrShadowLift = qBound(-0.5, map.value(QStringLiteral("hdrShadowLift")).toDouble(), 0.5);
     if (map.contains(QStringLiteral("embedChapters")))
         s.embedChapters = map.value(QStringLiteral("embedChapters")).toBool();
     if (map.contains(QStringLiteral("metadataTitle")))
@@ -2190,14 +2876,15 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
         return std::unexpected(QStringLiteral("Unknown codec selection"));
 
     const ExportSettings::PacketSink *sink = settings.packetSink.get();
+    const bool wantAudio = !sink && settings.includeAudio;
     // Bakes must be software x264: the reader relies on fixed closed GOPs, and the "h264" fallback
     // name in the codec table can resolve to a hardware encoder.
     const AVCodec *vcodec = sink ? avcodec_find_encoder_by_name("libx264") : findEncoder(vdef->encoderNames);
-    const AVCodec *acodec = sink ? nullptr : findEncoder(adef->encoderNames);
+    const AVCodec *acodec = wantAudio ? findEncoder(adef->encoderNames) : nullptr;
     if (vdef->hw != HwBackend::None && !hwBackendOnThisOs(vdef->hw))
         return std::unexpected(QStringLiteral("The %1 encoder is not available on this platform.")
                                    .arg(hwEncoderLabel(*vdef)));
-    if (!vcodec || (!sink && !acodec)) {
+    if (!vcodec || (wantAudio && !acodec)) {
         if (vdef->hw != HwBackend::None && !vcodec)
             return std::unexpected(QStringLiteral("The %1 encoder is not available in this FFmpeg build.")
                                        .arg(hwEncoderLabel(*vdef)));
@@ -2206,10 +2893,12 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
 
     int outW = 0;
     int outH = 0;
-    scaleSize(projW, projH, settings.targetHeight, outW, outH);
+    resolveOutputSize(projW, projH, settings.targetWidth, settings.targetHeight, outW, outH);
 
     // Past the driver's texture limit the canvas stays at project size and sws upscales.
-    const bool renderAtOutput = Exporter::rendersAboveProjectSize(projW, projH, settings.targetHeight);
+    const bool customSize = settings.targetWidth > 0 && settings.targetHeight > 0;
+    const bool renderAtOutput =
+        !customSize && Exporter::rendersAboveProjectSize(projW, projH, settings.targetHeight);
     const int canvasW = renderAtOutput ? outW : projW;
     const int canvasH = renderAtOutput ? outH : projH;
 
@@ -2223,7 +2912,12 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
     const AVRational frameTb{frameRate.den, frameRate.num};
     const double fpsValue = av_q2d(frameRate);
 
-    const int sampleRate = project.sampleRate() > 0 ? project.sampleRate() : 48000;
+    const int sampleRate = settings.audioSampleRate > 0
+                               ? settings.audioSampleRate
+                               : (project.sampleRate() > 0 ? project.sampleRate() : 48000);
+    const int channels = (settings.audioChannels == 1) ? 1 : 2;
+    const bool hdrConvert =
+        !sink && (isHdrMode(settings) || settings.sdrToHdr || settings.colorSpace == QLatin1String("bt2020"));
     drift::TimeUs rangeStartUs = 0;
     drift::TimeUs rangeEndUs = 0;
     QString error;
@@ -2264,8 +2958,10 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
     }
     if (!fmt && !sink) {
         // Portal pickers hand back whatever name the user typed, extension or not; when there is
-        // nothing to guess from, fall back to the container this codec pair asks for.
-        const QString container = preferredContainer(settings.videoCodecId, settings.audioCodecId);
+        // nothing to guess from, fall back to the container override or codec pair default.
+        const QString container = !settings.containerOverride.isEmpty()
+                                      ? settings.containerOverride
+                                      : preferredContainer(settings.videoCodecId, settings.audioCodecId);
         const QByteArray muxer = container == QLatin1String("mkv")
                                      ? QByteArrayLiteral("matroska")
                                      : container.toUtf8();
@@ -2280,16 +2976,17 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
     {
         if (!sink) {
             vstream = avformat_new_stream(fmt.get(), nullptr);
-            astream = avformat_new_stream(fmt.get(), nullptr);
-            if (!vstream || !astream) {
+            if (wantAudio)
+                astream = avformat_new_stream(fmt.get(), nullptr);
+            if (!vstream || (wantAudio && !astream)) {
                 error = QStringLiteral("Could not create output streams");
                 goto cleanup;
             }
         }
 
         vctx.reset(avcodec_alloc_context3(vcodec));
-        actx.reset(sink ? nullptr : avcodec_alloc_context3(acodec));
-        if (!vctx || (!sink && !actx)) {
+        actx.reset(wantAudio ? avcodec_alloc_context3(acodec) : nullptr);
+        if (!vctx || (wantAudio && !actx)) {
             error = QStringLiteral("Could not allocate encoders");
             goto cleanup;
         }
@@ -2318,7 +3015,7 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
             else if (std::strncmp(vdef->id, "h265", 4) == 0)
                 vctx->profile = AV_PROFILE_HEVC_MAIN;
         }
-        applySdrBt709Tags(vctx.get());
+        applyColorTags(vctx.get(), settings);
         if (sink || (fmt->oformat->flags & AVFMT_GLOBALHEADER))
             vctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
 
@@ -2362,6 +3059,9 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
         if (std::strcmp(vdef->id, "h264") == 0 && vctx->pix_fmt == AV_PIX_FMT_YUV420P) {
             vctx->profile = AV_PROFILE_H264_HIGH;
             av_opt_set(vctx->priv_data, "profile", "high", 0);
+        } else if (std::strcmp(vdef->id, "h264_10") == 0 && vctx->pix_fmt == AV_PIX_FMT_YUV420P10LE) {
+            vctx->profile = AV_PROFILE_H264_HIGH_10;
+            av_opt_set(vctx->priv_data, "profile", "high10", 0);
         }
         if (sink && settings.bakeGop > 0) {
             const QByteArray params =
@@ -2371,11 +3071,11 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
             av_opt_set(vctx->priv_data, "x264-params", params.constData(), 0);
         }
 
-        const AVSampleFormat audioFmt = sink ? AV_SAMPLE_FMT_NONE : pickSampleFmt(acodec);
+        const AVSampleFormat audioFmt = wantAudio ? pickSampleFmt(acodec) : AV_SAMPLE_FMT_NONE;
         if (actx.get()) {
             actx->sample_fmt = audioFmt;
             actx->sample_rate = sampleRate;
-            av_channel_layout_default(&actx->ch_layout, 2);
+            av_channel_layout_default(&actx->ch_layout, channels);
             if (!adef->lossless)
                 actx->bit_rate = static_cast<int64_t>(qMax(32, settings.audioBitrateKbps)) * 1000;
             actx->time_base = AVRational{1, sampleRate};
@@ -2419,11 +3119,17 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
                             .arg(QString::fromUtf8(acodec->name), avErrorText(rc));
                 goto cleanup;
             }
-
+        }
+        if (!sink) {
             avcodec_parameters_from_context(vstream->codecpar, vctx.get());
-            avcodec_parameters_from_context(astream->codecpar, actx.get());
             vstream->time_base = vctx->time_base;
-            astream->time_base = actx->time_base;
+            if (hdrConvert)
+                attachHdrStreamMetadata(vstream, settings.hdrPeakNits,
+                                        qBound(100, settings.hdrDiffuseWhiteNits, settings.hdrPeakNits));
+            if (actx.get() && astream) {
+                avcodec_parameters_from_context(astream->codecpar, actx.get());
+                astream->time_base = actx->time_base;
+            }
         } else if (sink->onStart) {
             sink->onStart(QByteArray(reinterpret_cast<const char *>(vctx->extradata),
                                      vctx->extradata_size));
@@ -2454,11 +3160,11 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
 
         const bool forceCpuSws = qEnvironmentVariableIsSet("DRIFT_EXPORT_SWSCALE")
                                  && qgetenv("DRIFT_EXPORT_SWSCALE") != "0";
-        const bool useGpuNv12 = !forceCpuSws && GpuCompositor::isAvailable()
+        const bool useGpuNv12 = !hdrConvert && !forceCpuSws && GpuCompositor::isAvailable()
             && (swPixFmt == AV_PIX_FMT_NV12 || swPixFmt == AV_PIX_FMT_YUV420P) && (outW % 2 == 0)
             && (outH % 2 == 0);
 
-        if (!useGpuNv12) {
+        if (!useGpuNv12 && !hdrConvert) {
             // Lanczos when down/upscaling; bicubic is enough for a pure format convert.
             const int swsFlags = (canvasW != outW || canvasH != outH) ? SWS_LANCZOS : SWS_BICUBIC;
             sws.reset(sws_getContext(canvasW, canvasH, AV_PIX_FMT_RGBA, outW, outH, swPixFmt, swsFlags,
@@ -2475,7 +3181,7 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
 
         pkt.reset(av_packet_alloc());
         vframe.reset(av_frame_alloc());
-        aframe.reset(sink ? nullptr : av_frame_alloc());
+        aframe.reset(wantAudio ? av_frame_alloc() : nullptr);
         if (hwUpload)
             hwframe.reset(av_frame_alloc());
         if (!pkt || !vframe || (!sink && !aframe) || (hwUpload && !hwframe)) {
@@ -2526,6 +3232,7 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
         }
         AudioMixer mixer;
         if (!sink)
+        if (wantAudio)
             mixer.setProject(&project);
 
         std::vector<float> audioBuffer;
@@ -2533,13 +3240,15 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
         int64_t audioPts = 0;
 
         auto flushAudioFrames = [&](bool drainAll) -> bool {
+            if (!wantAudio)
+                return true;
             while (static_cast<int64_t>(audioBuffer.size()) >= static_cast<int64_t>(frameSize) * 2) {
                 if (av_frame_make_writable(aframe.get()) < 0) {
                     error = QStringLiteral("Audio frame not writable");
                     return false;
                 }
                 aframe->nb_samples = frameSize;
-                fillAudioFrame(aframe.get(), audioFmt, audioBuffer.data(), frameSize);
+                fillAudioFrame(aframe.get(), audioFmt, audioBuffer.data(), frameSize, channels);
                 aframe->pts = audioPts;
                 audioPts += frameSize;
                 if (auto r = encodeWriteFrame(fmt.get(), actx.get(), astream, aframe.get(), pkt.get()); !r) {
@@ -2555,7 +3264,7 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
                     return false;
                 }
                 aframe->nb_samples = remaining;
-                fillAudioFrame(aframe.get(), audioFmt, audioBuffer.data(), remaining);
+                fillAudioFrame(aframe.get(), audioFmt, audioBuffer.data(), remaining, channels);
                 aframe->pts = audioPts;
                 audioPts += remaining;
                 if (auto r = encodeWriteFrame(fmt.get(), actx.get(), astream, aframe.get(), pkt.get()); !r) {
@@ -2573,7 +3282,7 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
         auto sendVideoAndAudio = [&](int64_t pts, AVFrame *ready = nullptr) -> bool {
             AVFrame *encodeFrame = ready;
             if (!encodeFrame) {
-                applySdrBt709Tags(vframe.get());
+                applyColorTags(vframe.get(), settings);
                 vframe->pts = pts;
                 encodeFrame = vframe.get();
                 if (hwUpload) {
@@ -2586,7 +3295,7 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
                         error = QStringLiteral("Could not upload a frame to the encoder");
                         return false;
                     }
-                    applySdrBt709Tags(hwframe.get());
+                    applyColorTags(hwframe.get(), settings);
                     hwframe->pts = pts;
                     encodeFrame = hwframe.get();
                 }
@@ -2595,7 +3304,7 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
                 error = r.error();
                 return false;
             }
-            if (sink)
+            if (!wantAudio)
                 return true;
 
             const int64_t targetSamples =
@@ -2672,7 +3381,7 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
                     return false;
                 }
                 if (GpuCompositor::finishExportNv12ToCuda(job.slot, hwframe.get())) {
-                    applySdrBt709Tags(hwframe.get());
+                    applyColorTags(hwframe.get(), settings);
                     hwframe->pts = job.pts;
                     return sendVideoAndAudio(job.pts, hwframe.get());
                 }
@@ -2749,20 +3458,30 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
 
             QImage img = renderAtOutput || !settings.useBakes ? compositor.compositeAt(t, composeOptions)
                                                                   : compositor.compositeAt(t);
+            const int targetW = hdrConvert ? outW : canvasW;
+            const int targetH = hdrConvert ? outH : canvasH;
             if (img.isNull()) {
-                img = QImage(canvasW, canvasH, QImage::Format_RGBA8888);
+                img = QImage(targetW, targetH, QImage::Format_RGBA8888);
                 img.fill(vdef->hasAlpha ? Qt::transparent : Qt::black);
             } else if (img.format() != QImage::Format_RGBA8888) {
                 img = img.convertToFormat(QImage::Format_RGBA8888);
             }
-            if (img.width() != canvasW || img.height() != canvasH)
-                img = img.scaled(canvasW, canvasH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            if (img.width() != targetW || img.height() != targetH)
+                img = img.scaled(targetW, targetH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 
             if (av_frame_make_writable(vframe.get()) < 0) {
                 error = QStringLiteral("Video frame not writable");
                 goto cleanup;
             }
-            {
+            if (hdrConvert) {
+                int frameCll = settings.hdrPeakNits;
+                int frameFall = qBound(100, settings.hdrDiffuseWhiteNits, settings.hdrPeakNits);
+                if (!convertRgbaToHdrFrame(img, vframe.get(), settings, &frameCll, &frameFall)) {
+                    error = QStringLiteral("HDR color conversion is not supported for this pixel format");
+                    goto cleanup;
+                }
+                attachHdrFrameMetadata(vframe.get(), frameCll, frameFall);
+            } else {
                 const uint8_t *srcData[4] = {img.constBits(), nullptr, nullptr, nullptr};
                 const int srcStride[4] = {static_cast<int>(img.bytesPerLine()), 0, 0, 0};
                 sws_scale(sws.get(), srcData, srcStride, 0, canvasH, vframe->data, vframe->linesize);
@@ -2806,9 +3525,11 @@ Expected<> Exporter::run(const drift::Project &source, const ExportSettings &set
                 error = r.error();
                 goto cleanup;
             }
-            if (auto r = encodeWriteFrame(fmt.get(), actx.get(), astream, nullptr, pkt.get()); !r) {
-                error = r.error();
-                goto cleanup;
+            if (wantAudio && actx.get() && astream) {
+                if (auto r = encodeWriteFrame(fmt.get(), actx.get(), astream, nullptr, pkt.get()); !r) {
+                    error = r.error();
+                    goto cleanup;
+                }
             }
             if (av_write_trailer(fmt.get()) < 0) {
                 error = QStringLiteral("Could not finalize the file");

@@ -31,8 +31,14 @@ Item {
         return (s >= leftClip.start && s <= leftClip.start + leftClip.duration)
             || (s >= rightClip.start && s <= rightClip.start + rightClip.duration)
     }
+    readonly property bool neighbourSelected: {
+        void(EditorState.selectionRevision)
+        return EditorState.selectionContains(trackIndex, region.leftClip)
+            || EditorState.selectionContains(trackIndex, region.rightClip)
+    }
     readonly property bool shown: roomy && panel.tracks[trackIndex].locked !== true
-        && (overNeighbour || buttonHover.hovered || pickerOpen)
+        && (overNeighbour || buttonHover.hovered || pickerOpen
+            || (Theme.touchInput && neighbourSelected))
 
     x: region.cut * panel.pxPerSecond - pillW / 2
     y: clipAreaHeight - pillH - bottomInset

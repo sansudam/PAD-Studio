@@ -105,11 +105,124 @@ PanelFrame {
     readonly property bool lightModified: modifiedGroups.indexOf("Light") >= 0
     readonly property bool colorModified: modifiedGroups.indexOf("Color") >= 0
     readonly property bool lookModified: modifiedGroups.indexOf("Look") >= 0
+    readonly property bool cstModified: modifiedGroups.indexOf("CST") >= 0
     readonly property bool wheelsModified: modifiedGroups.indexOf("Wheels") >= 0
     readonly property bool curvesAreModified: modifiedGroups.indexOf("Curves") >= 0
     readonly property bool hueCurvesAreModified: modifiedGroups.indexOf("Hue Curves") >= 0
     readonly property bool hslModified: modifiedGroups.indexOf("HSL") >= 0
     readonly property bool qualifierModified: modifiedGroups.indexOf("Qualifier") >= 0
+
+    readonly property var cstPresets: [
+        { id: "", label: qsTr("Custom") },
+        { id: "rec709", label: qsTr("Standard Rec.709") },
+        { id: "dlog", label: qsTr("DJI D-Log to Rec.709") },
+        { id: "dlogm", label: qsTr("DJI D-Log M to Rec.709") },
+        { id: "dgamut", label: qsTr("DJI D-Gamut to Rec.709") },
+        { id: "slog2", label: qsTr("Sony S-Log2 to Rec.709") },
+        { id: "slog3", label: qsTr("Sony S-Log3 to Rec.709") },
+        { id: "clog", label: qsTr("Canon C-Log to Rec.709") },
+        { id: "clog2", label: qsTr("Canon C-Log2 to Rec.709") },
+        { id: "clog3", label: qsTr("Canon C-Log3 to Rec.709") },
+        { id: "vlog", label: qsTr("Panasonic V-Log to Rec.709") },
+        { id: "logc3", label: qsTr("ARRI LogC to Rec.709") },
+        { id: "bmd5", label: qsTr("Blackmagic Film to Rec.709") },
+        { id: "hdr_pq", label: qsTr("HDR PQ Output") },
+        { id: "hdr_hlg", label: qsTr("HDR HLG Output") }
+    ]
+    readonly property var cstInputSpaces: [
+        qsTr("Rec.709"),
+        qsTr("Rec.2020"),
+        qsTr("DCI-P3"),
+        qsTr("sRGB"),
+        qsTr("DaVinci Wide Gamut"),
+        qsTr("ARRI Wide Gamut"),
+        qsTr("Sony S-Gamut3.Cine"),
+        qsTr("Canon Cinema Gamut"),
+        qsTr("Blackmagic Wide Gamut"),
+        qsTr("DJI D-Gamut"),
+        qsTr("DJI D-Log M Gamut"),
+        qsTr("Sony S-Gamut"),
+        qsTr("Panasonic V-Gamut")
+    ]
+    readonly property var cstInputGammas: [
+        qsTr("Rec.709"),
+        qsTr("Gamma 2.4"),
+        qsTr("Gamma 2.2"),
+        qsTr("sRGB"),
+        qsTr("Cineon Film Log"),
+        qsTr("ARRI LogC3"),
+        qsTr("ARRI LogC4"),
+        qsTr("Sony S-Log3"),
+        qsTr("Canon Log 2"),
+        qsTr("Canon Log 3"),
+        qsTr("Blackmagic Film Gen 5"),
+        qsTr("DaVinci Intermediate"),
+        qsTr("DJI D-Log"),
+        qsTr("DJI D-Log M"),
+        qsTr("Sony S-Log2"),
+        qsTr("Canon Log"),
+        qsTr("Panasonic V-Log")
+    ]
+    readonly property var cstOutputSpaces: [
+        qsTr("Rec.709"),
+        qsTr("Rec.2020"),
+        qsTr("DCI-P3"),
+        qsTr("sRGB"),
+        qsTr("DaVinci Wide Gamut")
+    ]
+    readonly property var cstOutputGammas: [
+        qsTr("Gamma 2.4"),
+        qsTr("Gamma 2.2"),
+        qsTr("Rec.709"),
+        qsTr("sRGB"),
+        qsTr("PQ (ST 2084)"),
+        qsTr("HLG")
+    ]
+    readonly property var cstToneMaps: [
+        qsTr("DaVinci-style"),
+        qsTr("Reinhard"),
+        qsTr("Hable"),
+        qsTr("Simple"),
+        qsTr("None")
+    ]
+    readonly property var cstGamutMaps: [
+        qsTr("None"),
+        qsTr("Saturation Compression"),
+        qsTr("Luminance-Preserving")
+    ]
+    readonly property string cstSourceClipId: target.sourceClipId || ""
+    property var cstMeta: ({ detected: false, inputSpace: -1, inputGamma: -1, summary: "" })
+    onCstSourceClipIdChanged: {
+        cstMeta = cstSourceClipId.length > 0
+                  ? colorState.suggestCstFromMetadata()
+                  : ({ detected: false, inputSpace: -1, inputGamma: -1, summary: "" })
+    }
+
+    function cstPresetIndex() {
+        if (!root.target.param("cstEnabled"))
+            return 0
+        const inS = Math.round(root.target.param("cstInputSpace") ?? 0)
+        const inG = Math.round(root.target.param("cstInputGamma") ?? 0)
+        const outS = Math.round(root.target.param("cstOutputSpace") ?? 0)
+        const outG = Math.round(root.target.param("cstOutputGamma") ?? 0)
+        if (outS === 1 && outG === 4) return 13
+        if (outS === 1 && outG === 5) return 14
+        if (outS === 0 && outG === 0) {
+            if (inS === 0 && inG === 0) return 1
+            if (inS === 9 && inG === 12) return 2
+            if (inS === 10 && inG === 13) return 3
+            if (inS === 9 && inG === 0) return 4
+            if (inS === 11 && inG === 14) return 5
+            if (inS === 6 && inG === 7) return 6
+            if (inS === 7 && inG === 15) return 7
+            if (inS === 7 && inG === 8) return 8
+            if (inS === 7 && inG === 9) return 9
+            if (inS === 12 && inG === 16) return 10
+            if (inS === 5 && inG === 5) return 11
+            if (inS === 8 && inG === 10) return 12
+        }
+        return 0
+    }
 
     function isAnimated(key) {
         return animatedKeys.indexOf(key) >= 0
@@ -149,6 +262,20 @@ PanelFrame {
         expanded = next
     }
 
+    property var secExpanded: ({ basic: true, cst: false, curves: false, wheels: false, hsl: false, finishing: false })
+
+    function sectionOpen(id) {
+        return !!secExpanded[id]
+    }
+
+    function setSectionOpen(id, on) {
+        if (!!secExpanded[id] === on)
+            return
+        const next = Object.assign({}, secExpanded)
+        next[id] = on
+        secExpanded = next
+    }
+
     function setBypass(on) {
         if (colorState.bypass !== on)
             colorState.bypass = on
@@ -179,15 +306,7 @@ PanelFrame {
     }
 
     function resetCurrentTab() {
-        if (tab === 0) {
-            colorState.resetGroups(["Light", "Color", "Look"])
-        } else if (tab === 1) {
-            colorState.resetGroup("Wheels")
-        } else if (tab === 2) {
-            colorState.resetGroups(["Curves", "Hue Curves"])
-        } else if (tab === 3) {
-            colorState.resetGroups(["HSL", "Qualifier"])
-        }
+        colorState.resetGroups(["Light", "Color", "Look"])
     }
 
     focus: true
@@ -216,8 +335,12 @@ PanelFrame {
         if (!request || request.panel !== "color")
             return
         ShellBridge.panelRequest = null
-        if (request.tab >= 0)
+        if (request.tab >= 0) {
             root.tab = request.tab
+            const map = ["basic", "wheels", "curves", "hsl", "finishing"]
+            if (request.tab < map.length)
+                root.setSectionOpen(map[request.tab], true)
+        }
     }
     Connections {
         target: ShellBridge
@@ -232,6 +355,8 @@ PanelFrame {
         for (let i = 0; i < catalog.length; ++i)
             specs[catalog[i].id] = colorState.finishingParamSpecs(catalog[i].id)
         finishingSpecs = specs
+        if (cstSourceClipId.length > 0)
+            cstMeta = colorState.suggestCstFromMetadata()
     }
     Component.onDestruction: {
         ShellBridge.unregisterActionHandler(root)
@@ -257,152 +382,234 @@ PanelFrame {
         id: section
         property string title: ""
         property bool modified: true
+        property color neonColor: "#F5B942"
         signal resetRequested()
         width: parent ? parent.width : 200
-        height: Theme.controlHeightSm
+        height: 24
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radiusSm
+            color: Theme.panelAccent
+            border.width: 1
+            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+        }
 
         Text {
             anchors.left: parent.left
+            anchors.leftMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             text: section.title
-            color: Theme.panelForeground
+            color: Qt.lighter(section.neonColor, 1.2)
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSm
+            font.pixelSize: Theme.fontSizeXs
             font.weight: Font.Medium
         }
 
         IconButton {
             anchors.right: parent.right
+            anchors.rightMargin: 3
             anchors.verticalCenter: parent.verticalCenter
             glyph: Theme.icons.reset
             tooltip: qsTr("Reset %1").arg(section.title)
-            buttonSize: Theme.controlHeightSm
+            buttonSize: 18
+            iconSize: 11
             enabled: section.modified
             onClicked: section.resetRequested()
         }
     }
 
-    AssetsPanelHeader {
+    // Compact DaVinci Resolve top bar: clip name left, Compare/fx, Apply-to-all, Reset right.
+    Rectangle {
         id: header
-        width: parent.width
-        height: Theme.panelHeaderHeight
-        title: root.hasTarget ? qsTr("Color: %1").arg(root.target.label) : qsTr("Color")
-    }
-
-    Flow {
-        id: actions
-        anchors.top: header.bottom
+        anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: Theme.spacingMd
-        spacing: Theme.spacingMd
-        visible: root.hasTarget
-
-        SearchAnchor {
-            searchId: "color-compare"
-            title: qsTr("Compare")
-            keywords: "before after bypass original"
-            searchTarget: "panel:color#color-compare"
-            target: compareButton
-        }
-        ThemedButton {
-            id: compareButton
-            text: qsTr("Compare")
-            variant: root.colorState.bypass ? "primary" : "secondary"
-            tooltip: qsTr("Click to toggle the original. Hold to see it while pressed (\\ key)")
-            glyph: Theme.icons.eye
-            // A short press flips the latch; a long press is a peek that ends on release.
-            onPressed: {
-                root.compareWasOn = root.colorState.bypass
-                root.compareDownAt = Date.now()
-                root.setBypass(true)
-            }
-            onReleased: {
-                const held = Date.now() - root.compareDownAt
-                root.setBypass(held > 300 ? root.compareWasOn : !root.compareWasOn)
-            }
-            onCanceled: root.setBypass(root.compareWasOn)
-        }
-
-        SearchAnchor {
-            searchId: "color-apply-all"
-            title: qsTr("Apply to all clips")
-            keywords: "grade timeline all clips copy"
-            searchTarget: "panel:color#color-apply-all"
-            target: applyAllButton
-        }
-        ThemedButton {
-            id: applyAllButton
-            text: qsTr("Apply to all…")
-            enabled: !!root.target.canApplyToAll
-            tooltip: root.target.canApplyToAll
-                     ? qsTr("Copy this grade to every video, image and other visual clip on the timeline")
-                     : qsTr("This grade already applies to the whole timeline. Select a clip to copy its grade to the others.")
-            onClicked: applyDialog.open()
-        }
-
-        IconButton {
-            id: resetButton
-            glyph: Theme.icons.reset
-            tooltip: qsTr("Reset")
-            onClicked: resetMenu.popup()
-
-            ThemedContextMenu {
-                id: resetMenu
-                ThemedMenuItem {
-                    text: qsTr("Reset everything")
-                    onTriggered: root.colorState.resetAll()
-                }
-                ThemedMenuItem {
-                    visible: root.tab < 4
-                    height: visible ? implicitHeight : 0
-                    text: qsTr("Reset this tab")
-                    onTriggered: root.resetCurrentTab()
-                }
-            }
-        }
+        height: 26
+        color: "transparent"
 
         Text {
-            visible: root.applyStatus.length > 0
-            height: compareButton.height
-            verticalAlignment: Text.AlignVCenter
-            text: root.applyStatus
-            color: Theme.mutedForeground
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.right: actions.left
+            anchors.leftMargin: 8
+            anchors.rightMargin: 6
+            text: root.hasTarget ? root.target.label : qsTr("Color Grading")
+            color: Qt.lighter("#F472B6", 1.2)
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeXs
+            font.weight: Font.DemiBold
+            elide: Text.ElideMiddle
+        }
+
+        Row {
+            id: actions
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            visible: root.hasTarget
+
+            SearchAnchor {
+                searchId: "color-compare"
+                title: qsTr("Compare")
+                keywords: "before after bypass original"
+                searchTarget: "panel:color#color-compare"
+                target: compareButton
+            }
+            IconButton {
+                id: compareButton
+                glyph: Theme.icons.eye
+                buttonSize: 22
+                iconSize: 13
+                active: !root.colorState.bypass
+                tooltip: root.colorState.bypass
+                         ? qsTr("Grade bypassed — click to show grade (\\ key)")
+                         : qsTr("Click to compare original. Hold to peek (\\ key)")
+                onPressed: {
+                    root.compareWasOn = root.colorState.bypass
+                    root.compareDownAt = Date.now()
+                    root.setBypass(true)
+                }
+                onReleased: {
+                    const held = Date.now() - root.compareDownAt
+                    root.setBypass(held > 300 ? root.compareWasOn : !root.compareWasOn)
+                }
+                onCanceled: root.setBypass(root.compareWasOn)
+            }
+
+            SearchAnchor {
+                searchId: "color-apply-all"
+                title: qsTr("Apply to all clips")
+                keywords: "grade timeline all clips copy"
+                searchTarget: "panel:color#color-apply-all"
+                target: applyAllButton
+            }
+            IconButton {
+                id: applyAllButton
+                glyph: Theme.icons.copy
+                buttonSize: 22
+                iconSize: 13
+                enabled: !!root.target.canApplyToAll
+                tooltip: root.target.canApplyToAll
+                         ? qsTr("Apply this grade to all clips")
+                         : qsTr("Select a clip to copy its grade to the others")
+                onClicked: applyDialog.open()
+            }
+
+            IconButton {
+                id: resetButton
+                glyph: Theme.icons.reset
+                buttonSize: 22
+                iconSize: 13
+                tooltip: qsTr("Reset")
+                onClicked: resetMenu.popup()
+
+                ThemedContextMenu {
+                    id: resetMenu
+                    ThemedMenuItem {
+                        text: qsTr("Reset everything")
+                        onTriggered: root.colorState.resetAll()
+                    }
+                    ThemedMenuItem {
+                        text: qsTr("Reset Basic Correction")
+                        onTriggered: root.colorState.resetGroups(["Light", "Color", "Look"])
+                    }
+                    ThemedMenuItem {
+                        text: qsTr("Reset Color Space Transform")
+                        onTriggered: root.colorState.resetGroup("CST")
+                    }
+                    ThemedMenuItem {
+                        text: qsTr("Reset Curves")
+                        onTriggered: root.colorState.resetGroups(["Curves", "Hue Curves"])
+                    }
+                    ThemedMenuItem {
+                        text: qsTr("Reset Color Wheels")
+                        onTriggered: root.colorState.resetGroup("Wheels")
+                    }
+                    ThemedMenuItem {
+                        text: qsTr("Reset HSL Secondary")
+                        onTriggered: root.colorState.resetGroups(["HSL", "Qualifier"])
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Theme.c.propertiesPanel.border
         }
     }
 
     Column {
         id: notes
-        anchors.top: actions.visible ? actions.bottom : header.bottom
+        anchors.top: header.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: Theme.spacingMd
-        anchors.rightMargin: Theme.spacingMd
-        anchors.topMargin: height > 0 ? Theme.spacingMd : 0
-        spacing: Theme.spacingSm
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+        anchors.topMargin: height > 0 ? 4 : 0
+        spacing: 2
         visible: root.hasTarget
+
+        Text {
+            width: parent.width
+            visible: root.applyStatus.length > 0
+            text: root.applyStatus
+            color: Theme.mutedForeground
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeXs
+        }
 
         Text {
             width: parent.width
             visible: (root.target.selectionCount ?? 0) > 1
             wrapMode: Text.WordWrap
-            text: qsTr("Editing \"%1\" only. Use Apply to all to copy its grade to other clips.").arg(root.target.label)
+            text: qsTr("Editing \"%1\" only. Use Apply to all to copy its grade.").arg(root.target.label)
             color: Theme.mutedForeground
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeXs
         }
 
         RowLayout {
+            id: playheadOutsideNote
             width: parent.width
-            visible: root.colorState.bypass
-            spacing: Theme.spacingMd
+            readonly property clipView selClip: EditorState.selectedClipData
+            readonly property real playhead: EditorState.playheadSeconds
+            readonly property bool outside: root.hasTarget
+                                            && selClip.id !== ""
+                                            && selClip.duration > 0
+                                            && (playhead < selClip.start - 0.02
+                                                || playhead > selClip.start + selClip.duration + 0.02)
+            visible: outside
+            spacing: 4
 
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: qsTr("Showing the original. Your grade is hidden until you turn Compare off.")
+                text: qsTr("Playhead is outside this clip — preview & scopes show a different frame.")
+                color: Theme.accent
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeXs
+            }
+            ThemedButton {
+                text: qsTr("Jump")
+                onClicked: EditorState.playheadSeconds = playheadOutsideNote.selClip.start + 0.04
+            }
+        }
+
+        RowLayout {
+            width: parent.width
+            visible: root.colorState.bypass
+            spacing: 4
+
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Grade bypassed (showing original).")
                 color: Theme.mutedForeground
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeXs
@@ -416,7 +623,7 @@ PanelFrame {
         RowLayout {
             width: parent.width
             visible: !!root.target.hasGrade && root.target.gradeEnabled === false
-            spacing: Theme.spacingMd
+            spacing: 4
 
             Text {
                 Layout.fillWidth: true
@@ -435,7 +642,7 @@ PanelFrame {
         RowLayout {
             width: parent.width
             visible: !!root.target.timelineGradeId
-            spacing: Theme.spacingMd
+            spacing: 4
 
             Text {
                 Layout.fillWidth: true
@@ -452,38 +659,17 @@ PanelFrame {
         }
     }
 
-    Flow {
-        id: tabRow
-        anchors.top: notes.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.margins: Theme.spacingMd
-        spacing: Theme.spacingSm
-        visible: root.hasTarget
-
-        Repeater {
-            model: root.tabs
-            delegate: ThemedChip {
-                required property int index
-                required property string modelData
-                text: modelData
-                selected: root.tab === index
-                onClicked: root.tab = index
-            }
-        }
-    }
-
     Flickable {
         id: body
-        anchors.top: tabRow.bottom
-        anchors.topMargin: Theme.spacingMd
+        anchors.top: notes.bottom
+        anchors.topMargin: 2
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         visible: root.hasTarget
         clip: true
         contentWidth: width
-        contentHeight: content.height + Theme.spacingLg * 2
+        contentHeight: content.height + Theme.spacingLg
         boundsBehavior: Flickable.StopAtBounds
         property int dragLocks: 0
         interactive: dragLocks === 0
@@ -491,198 +677,707 @@ PanelFrame {
 
         FocusScope {
             id: content
-            x: Theme.spacingMd
-            width: body.width - Theme.spacingMd * 2
-            height: Math.max(basicTab.height, wheelsTab.height, curvesTab.height, hslTab.height, finishingTab.height)
+            x: 8
+            width: body.width - 16
+            height: accordionCol.height
             opacity: root.colorState.bypass ? 0.5 : 1
 
-            GridLayout {
-                id: basicTab
-                width: parent.width
-                columns: root.wide ? 2 : 1
-                columnSpacing: Theme.spacingXl
-                rowSpacing: Theme.spacingMd
-                visible: root.tab === 0
-                height: visible ? implicitHeight : 0
-
-                Column {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: 440
-                    Layout.alignment: Qt.AlignTop
-                    spacing: Theme.spacingMd
-
-                    SectionHeader {
-                        title: qsTr("Light")
-                        modified: root.lightModified
-                        onResetRequested: root.colorState.resetGroup("Light")
-                        SearchAnchor {
-                            searchId: "color-exposure"
-                            title: qsTr("Exposure")
-                            keywords: "light brightness"
-                            searchTarget: "panel:color#tab=0/color-exposure"
-                        }
-                        SearchAnchor {
-                            searchId: "color-contrast"
-                            title: qsTr("Contrast")
-                            keywords: "light"
-                            searchTarget: "panel:color#tab=0/color-contrast"
-                        }
-                        SearchAnchor {
-                            searchId: "color-highlights"
-                            title: qsTr("Highlights")
-                            keywords: "light bright"
-                            searchTarget: "panel:color#tab=0/color-highlights"
-                        }
-                        SearchAnchor {
-                            searchId: "color-shadows"
-                            title: qsTr("Shadows")
-                            keywords: "light dark"
-                            searchTarget: "panel:color#tab=0/color-shadows"
-                        }
-                        SearchAnchor {
-                            searchId: "color-whites"
-                            title: qsTr("Whites")
-                            keywords: "light"
-                            searchTarget: "panel:color#tab=0/color-whites"
-                        }
-                        SearchAnchor {
-                            searchId: "color-blacks"
-                            title: qsTr("Blacks")
-                            keywords: "light"
-                            searchTarget: "panel:color#tab=0/color-blacks"
-                        }
-                    }
-                    Repeater {
-                        model: root.lightSliders
-                        delegate: GradeSlider {
-                            id: lightSlider
-                            required property var modelData
-                            width: parent.width
-                            label: modelData.label
-                            learnId: "color." + modelData.key
-                            from: modelData.from
-                            to: modelData.to
-                            defaultValue: modelData.def
-                            curvePower: modelData.curvePower ?? 1
-                            animated: root.isAnimated(modelData.key)
-                            value: root.liveOr(modelData.key, root.target.param(modelData.key) ?? modelData.def)
-                            onBegan: root.colorState.beginEdit(qsTr("Adjust %1").arg(label))
-                            onMoved: v => {
-                                root.setLive(modelData.key, v)
-                                root.colorState.setParam(modelData.key, v)
-                            }
-                            onEnded: {
-                                root.colorState.commitEdit()
-                                root.clearLive(modelData.key)
-                            }
-                        }
-                    }
-                }
-
-                Column {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: 440
-                    Layout.alignment: Qt.AlignTop
-                    spacing: Theme.spacingMd
-
-                    SectionHeader {
-                        title: qsTr("Color")
-                        modified: root.colorModified
-                        onResetRequested: root.colorState.resetGroup("Color")
-                        SearchAnchor {
-                            searchId: "color-temperature"
-                            title: qsTr("Temperature")
-                            keywords: "white balance warm cool kelvin"
-                            searchTarget: "panel:color#tab=0/color-temperature"
-                        }
-                        SearchAnchor {
-                            searchId: "color-tint"
-                            title: qsTr("Tint")
-                            keywords: "white balance green magenta"
-                            searchTarget: "panel:color#tab=0/color-tint"
-                        }
-                        SearchAnchor {
-                            searchId: "color-saturation"
-                            title: qsTr("Saturation")
-                            keywords: "color intensity"
-                            searchTarget: "panel:color#tab=0/color-saturation"
-                        }
-                        SearchAnchor {
-                            searchId: "color-vibrance"
-                            title: qsTr("Vibrance")
-                            keywords: "color saturation"
-                            searchTarget: "panel:color#tab=0/color-vibrance"
-                        }
-                    }
-                    Repeater {
-                        model: root.colorSliders
-                        delegate: GradeSlider {
-                            required property var modelData
-                            width: parent.width
-                            label: modelData.label
-                            learnId: "color." + modelData.key
-                            from: modelData.from
-                            to: modelData.to
-                            defaultValue: modelData.def
-                            gradient: modelData.gradient || []
-                            animated: root.isAnimated(modelData.key)
-                            value: root.liveOr(modelData.key, root.target.param(modelData.key) ?? modelData.def)
-                            onBegan: root.colorState.beginEdit(qsTr("Adjust %1").arg(label))
-                            onMoved: v => {
-                                root.setLive(modelData.key, v)
-                                root.colorState.setParam(modelData.key, v)
-                            }
-                            onEnded: {
-                                root.colorState.commitEdit()
-                                root.clearLive(modelData.key)
-                            }
-                        }
-                    }
-
-                    SectionHeader {
-                        title: qsTr("LUT")
-                        modified: root.lookModified
-                        onResetRequested: root.colorState.resetGroup("Look")
-                    }
-                    Text {
-                        width: parent.width
-                        readonly property bool none: (root.target.param("look") || "") === ""
-                        wrapMode: none ? Text.WordWrap : Text.NoWrap
-                        elide: none ? Text.ElideNone : Text.ElideRight
-                        text: none ? qsTr("None. Choose one in the Looks panel.") : root.target.lookLabel
-                        color: Theme.mutedForeground
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeXs
-                    }
-                    GradeSlider {
-                        width: parent.width
-                        enabled: (root.target.param("look") || "") !== ""
-                        label: qsTr("LUT Intensity")
-                        from: 0
-                        to: 1
-                        defaultValue: 1
-                        bipolar: false
-                        animated: root.isAnimated("lookAmount")
-                        value: root.liveOr("lookAmount", root.target.param("lookAmount") ?? 1)
-                        onBegan: root.colorState.beginEdit(qsTr("Adjust %1").arg(label))
-                        onMoved: v => {
-                            root.setLive("lookAmount", v)
-                            root.colorState.setParam("lookAmount", v)
-                        }
-                        onEnded: {
-                            root.colorState.commitEdit()
-                            root.clearLive("lookAmount")
-                        }
-                    }
-                }
-            }
-
             Column {
-                id: wheelsTab
+                id: accordionCol
                 width: parent.width
-                spacing: Theme.spacingMd
-                visible: root.tab === 1
-                height: visible ? implicitHeight : 0
+                spacing: 4
+
+                // ── 1. Basic Correction (Input LUT + Color + Light) ───────────────────
+                CollapsibleSection {
+                    width: parent.width
+                    compact: true
+                    title: qsTr("Basic Correction")
+                    showSeparator: false
+                    expanded: root.sectionOpen("basic")
+                    onExpandedChanged: root.setSectionOpen("basic", expanded)
+
+                    Column {
+                        id: basicTab
+                        width: parent.width
+                        spacing: 4
+
+                        // Input LUT selector bound directly to real colorState.looks
+                        Item {
+                            width: parent.width
+                            height: Math.max(30, inputLutRow.implicitHeight + 6)
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radiusSm
+                                color: Theme.panelAccent
+                                border.width: 1
+                                border.color: Qt.lighter(Theme.panelBorder, 1.25)
+                            }
+
+                            Row {
+                                id: inputLutRow
+                                x: 6
+                                width: parent.width - 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 4
+
+                                Text {
+                                    width: 74
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Input LUT")
+                                    color: Qt.lighter("#22D3EE", 1.2)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                }
+
+                                ThemedComboBox {
+                                    id: inputLutCombo
+                                    width: Math.max(80, parent.width - 78)
+                                    model: root.colorState.looks
+                                    textRole: "label"
+                                    valueRole: "id"
+                                    currentIndex: {
+                                        const cur = root.target.param("look") || ""
+                                        const list = root.colorState.looks
+                                        for (let i = 0; i < list.length; ++i) {
+                                            if (list[i].id === cur)
+                                                return i
+                                        }
+                                        return 0
+                                    }
+                                    onActivated: root.colorState.setLook(String(currentValue || ""))
+                                }
+                            }
+                        }
+
+                        GradeSlider {
+                            width: parent.width
+                            compact: true
+                            visible: (root.target.param("look") || "") !== ""
+                            label: qsTr("Intensity")
+                            from: 0
+                            to: 1
+                            defaultValue: 1
+                            bipolar: false
+                            animated: root.isAnimated("lookAmount")
+                            value: root.liveOr("lookAmount", root.target.param("lookAmount") ?? 1)
+                            onBegan: root.colorState.beginEdit(qsTr("Adjust %1").arg(label))
+                            onMoved: v => {
+                                root.setLive("lookAmount", v)
+                                root.colorState.setParam("lookAmount", v)
+                            }
+                            onEnded: {
+                                root.colorState.commitEdit()
+                                root.clearLive("lookAmount")
+                            }
+                        }
+
+                        SectionHeader {
+                            title: qsTr("Color")
+                            modified: root.colorModified
+                            onResetRequested: root.colorState.resetGroup("Color")
+                            SearchAnchor {
+                                searchId: "color-temperature"
+                                title: qsTr("Temperature")
+                                keywords: "white balance warm cool kelvin"
+                                searchTarget: "panel:color#tab=0/color-temperature"
+                            }
+                            SearchAnchor {
+                                searchId: "color-tint"
+                                title: qsTr("Tint")
+                                keywords: "white balance green magenta"
+                                searchTarget: "panel:color#tab=0/color-tint"
+                            }
+                            SearchAnchor {
+                                searchId: "color-saturation"
+                                title: qsTr("Saturation")
+                                keywords: "color intensity"
+                                searchTarget: "panel:color#tab=0/color-saturation"
+                            }
+                            SearchAnchor {
+                                searchId: "color-vibrance"
+                                title: qsTr("Vibrance")
+                                keywords: "color saturation"
+                                searchTarget: "panel:color#tab=0/color-vibrance"
+                            }
+                        }
+                        Repeater {
+                            model: root.colorSliders
+                            delegate: GradeSlider {
+                                required property var modelData
+                                width: parent.width
+                                compact: true
+                                label: modelData.label
+                                learnId: "color." + modelData.key
+                                from: modelData.from
+                                to: modelData.to
+                                defaultValue: modelData.def
+                                gradient: modelData.gradient || []
+                                animated: root.isAnimated(modelData.key)
+                                value: root.liveOr(modelData.key, root.target.param(modelData.key) ?? modelData.def)
+                                onBegan: root.colorState.beginEdit(qsTr("Adjust %1").arg(label))
+                                onMoved: v => {
+                                    root.setLive(modelData.key, v)
+                                    root.colorState.setParam(modelData.key, v)
+                                }
+                                onEnded: {
+                                    root.colorState.commitEdit()
+                                    root.clearLive(modelData.key)
+                                }
+                            }
+                        }
+
+                        SectionHeader {
+                            title: qsTr("Light")
+                            modified: root.lightModified
+                            onResetRequested: root.colorState.resetGroup("Light")
+                            SearchAnchor {
+                                searchId: "color-exposure"
+                                title: qsTr("Exposure")
+                                keywords: "light brightness"
+                                searchTarget: "panel:color#tab=0/color-exposure"
+                            }
+                            SearchAnchor {
+                                searchId: "color-contrast"
+                                title: qsTr("Contrast")
+                                keywords: "light"
+                                searchTarget: "panel:color#tab=0/color-contrast"
+                            }
+                            SearchAnchor {
+                                searchId: "color-highlights"
+                                title: qsTr("Highlights")
+                                keywords: "light bright"
+                                searchTarget: "panel:color#tab=0/color-highlights"
+                            }
+                            SearchAnchor {
+                                searchId: "color-shadows"
+                                title: qsTr("Shadows")
+                                keywords: "light dark"
+                                searchTarget: "panel:color#tab=0/color-shadows"
+                            }
+                            SearchAnchor {
+                                searchId: "color-whites"
+                                title: qsTr("Whites")
+                                keywords: "light"
+                                searchTarget: "panel:color#tab=0/color-whites"
+                            }
+                            SearchAnchor {
+                                searchId: "color-blacks"
+                                title: qsTr("Blacks")
+                                keywords: "light"
+                                searchTarget: "panel:color#tab=0/color-blacks"
+                            }
+                        }
+                        Repeater {
+                            model: root.lightSliders
+                            delegate: GradeSlider {
+                                id: lightSlider
+                                required property var modelData
+                                width: parent.width
+                                compact: true
+                                label: modelData.label
+                                learnId: "color." + modelData.key
+                                from: modelData.from
+                                to: modelData.to
+                                defaultValue: modelData.def
+                                curvePower: modelData.curvePower ?? 1
+                                animated: root.isAnimated(modelData.key)
+                                value: root.liveOr(modelData.key, root.target.param(modelData.key) ?? modelData.def)
+                                onBegan: root.colorState.beginEdit(qsTr("Adjust %1").arg(label))
+                                onMoved: v => {
+                                    root.setLive(modelData.key, v)
+                                    root.colorState.setParam(modelData.key, v)
+                                }
+                                onEnded: {
+                                    root.colorState.commitEdit()
+                                    root.clearLive(modelData.key)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── 1b. Color Space Transform (CST) ───────────────────────────────────
+                CollapsibleSection {
+                    width: parent.width
+                    compact: true
+                    title: qsTr("Color Space Transform")
+                    expanded: root.sectionOpen("cst")
+                    onExpandedChanged: root.setSectionOpen("cst", expanded)
+
+                    Column {
+                        id: cstSection
+                        width: parent.width
+                        spacing: 4
+                        readonly property bool cstOn: !!root.target.param("cstEnabled")
+                        readonly property bool cstBypassed: !!root.target.param("cstBypass")
+                        readonly property int outGammaIdx: Math.round(root.target.param("cstOutputGamma") ?? 0)
+                        readonly property bool hdrOut: outGammaIdx === 4 || outGammaIdx === 5
+
+                        SearchAnchor {
+                            searchId: "color-cst"
+                            title: qsTr("Color Space Transform")
+                            keywords: "cst color space transform log slog3 clog logc bmd rec709 rec2020 pq hlg tone map gamut"
+                            searchTarget: "panel:color#color-cst"
+                        }
+
+                        // Enable / Bypass / Reset bar
+                        Rectangle {
+                            width: parent.width
+                            height: 30
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: cstSection.cstOn && !cstSection.cstBypassed
+                                          ? Qt.lighter("#22D3EE", 1.1)
+                                          : Qt.lighter(Theme.panelBorder, 1.25)
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 4
+                                spacing: 6
+
+                                Text {
+                                    text: cstSection.cstOn
+                                          ? (cstSection.cstBypassed ? qsTr("Bypassed") : qsTr("Active"))
+                                          : qsTr("Off")
+                                    color: cstSection.cstOn && !cstSection.cstBypassed
+                                           ? Qt.lighter("#22D3EE", 1.2)
+                                           : Theme.mutedForeground
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                    Layout.fillWidth: true
+                                }
+
+                                ThemedSwitch {
+                                    id: cstEnableSwitch
+                                    onToggled: {
+                                        const enable = !cstSection.cstOn
+                                        root.colorState.beginEdit(qsTr("Color Space Transform"))
+                                        root.colorState.setParam("cstEnabled", enable ? 1 : 0)
+                                        if (enable)
+                                            root.colorState.setParam("cstBypass", 0)
+                                        root.colorState.commitEdit()
+                                    }
+                                    Binding on checked {
+                                        value: cstSection.cstOn
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+
+                                ThemedButton {
+                                    id: cstBypassBtn
+                                    text: qsTr("Bypass")
+                                    enabled: cstSection.cstOn
+                                    checkable: true
+                                    onClicked: root.colorState.setParam("cstBypass", cstSection.cstBypassed ? 0 : 1)
+                                    Binding on checked {
+                                        value: cstSection.cstBypassed
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+
+                                IconButton {
+                                    glyph: Theme.icons.reset
+                                    buttonSize: 22
+                                    iconSize: 13
+                                    enabled: root.cstModified
+                                    tooltip: qsTr("Reset Color Space Transform")
+                                    onClicked: root.colorState.resetGroup("CST")
+                                }
+                            }
+                        }
+
+                        // Preset selector
+                        Rectangle {
+                            width: parent.width
+                            height: Math.max(30, cstPresetRow.implicitHeight + 6)
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+
+                            RowLayout {
+                                id: cstPresetRow
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                spacing: 6
+
+                                Text {
+                                    Layout.preferredWidth: 88
+                                    text: qsTr("Preset")
+                                    color: Qt.lighter("#22D3EE", 1.2)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+
+                                ThemedComboBox {
+                                    Layout.fillWidth: true
+                                    model: root.cstPresets
+                                    textRole: "label"
+                                    valueRole: "id"
+                                    currentIndex: root.cstPresetIndex()
+                                    onActivated: {
+                                        const pid = String(currentValue || "")
+                                        if (pid.length > 0)
+                                            root.colorState.applyCstPreset(pid)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Metadata auto-suggestion (shown only when video tags exist; never forced)
+                        Rectangle {
+                            width: parent.width
+                            visible: !!root.cstMeta && (root.cstMeta.summary || "").length > 0
+                            height: visible ? Math.max(28, cstMetaRow.implicitHeight + 8) : 0
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+
+                            RowLayout {
+                                id: cstMetaRow
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 4
+                                spacing: 6
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: qsTr("Detected: %1").arg(root.cstMeta.summary || "")
+                                    color: Theme.mutedForeground
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                }
+
+                                ThemedButton {
+                                    text: qsTr("Apply")
+                                    visible: !!root.cstMeta && !!root.cstMeta.detected
+                                    onClicked: {
+                                        root.colorState.beginEdit(qsTr("Apply detected input profile"))
+                                        root.colorState.setParam("cstEnabled", 1)
+                                        root.colorState.setParam("cstBypass", 0)
+                                        if (root.cstMeta.inputSpace >= 0)
+                                            root.colorState.setParam("cstInputSpace", root.cstMeta.inputSpace)
+                                        if (root.cstMeta.inputGamma >= 0)
+                                            root.colorState.setParam("cstInputGamma", root.cstMeta.inputGamma)
+                                        root.colorState.commitEdit()
+                                    }
+                                }
+                            }
+                        }
+
+                        // 1. Input Color Space
+                        Rectangle {
+                            width: parent.width
+                            height: Math.max(30, cstInSpaceRow.implicitHeight + 6)
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+                            opacity: cstSection.cstOn && !cstSection.cstBypassed ? 1.0 : 0.65
+
+                            RowLayout {
+                                id: cstInSpaceRow
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                spacing: 6
+
+                                Text {
+                                    Layout.preferredWidth: 88
+                                    text: qsTr("Input Space")
+                                    color: Qt.lighter("#22D3EE", 1.2)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+
+                                ThemedComboBox {
+                                    Layout.fillWidth: true
+                                    model: root.cstInputSpaces
+                                    currentIndex: Math.max(0, Math.min(root.cstInputSpaces.length - 1, Math.round(root.target.param("cstInputSpace") ?? 0)))
+                                    onActivated: {
+                                        root.colorState.beginEdit(qsTr("Input Color Space"))
+                                        root.colorState.setParam("cstEnabled", 1)
+                                        root.colorState.setParam("cstBypass", 0)
+                                        root.colorState.setParam("cstInputSpace", currentIndex)
+                                        root.colorState.commitEdit()
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2. Input Gamma
+                        Rectangle {
+                            width: parent.width
+                            height: Math.max(30, cstInGammaRow.implicitHeight + 6)
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+                            opacity: cstSection.cstOn && !cstSection.cstBypassed ? 1.0 : 0.65
+
+                            RowLayout {
+                                id: cstInGammaRow
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                spacing: 6
+
+                                Text {
+                                    Layout.preferredWidth: 88
+                                    text: qsTr("Input Gamma")
+                                    color: Qt.lighter("#22D3EE", 1.2)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+
+                                ThemedComboBox {
+                                    Layout.fillWidth: true
+                                    model: root.cstInputGammas
+                                    currentIndex: Math.max(0, Math.min(root.cstInputGammas.length - 1, Math.round(root.target.param("cstInputGamma") ?? 0)))
+                                    onActivated: {
+                                        root.colorState.beginEdit(qsTr("Input Gamma"))
+                                        root.colorState.setParam("cstEnabled", 1)
+                                        root.colorState.setParam("cstBypass", 0)
+                                        root.colorState.setParam("cstInputGamma", currentIndex)
+                                        root.colorState.commitEdit()
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3. Output Color Space
+                        Rectangle {
+                            width: parent.width
+                            height: Math.max(30, cstOutSpaceRow.implicitHeight + 6)
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+                            opacity: cstSection.cstOn && !cstSection.cstBypassed ? 1.0 : 0.65
+
+                            RowLayout {
+                                id: cstOutSpaceRow
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                spacing: 6
+
+                                Text {
+                                    Layout.preferredWidth: 88
+                                    text: qsTr("Output Space")
+                                    color: Qt.lighter("#22D3EE", 1.2)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+
+                                ThemedComboBox {
+                                    Layout.fillWidth: true
+                                    model: root.cstOutputSpaces
+                                    currentIndex: Math.max(0, Math.min(root.cstOutputSpaces.length - 1, Math.round(root.target.param("cstOutputSpace") ?? 0)))
+                                    onActivated: {
+                                        root.colorState.beginEdit(qsTr("Output Color Space"))
+                                        root.colorState.setParam("cstEnabled", 1)
+                                        root.colorState.setParam("cstBypass", 0)
+                                        root.colorState.setParam("cstOutputSpace", currentIndex)
+                                        root.colorState.commitEdit()
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. Output Gamma
+                        Rectangle {
+                            width: parent.width
+                            height: Math.max(30, cstOutGammaRow.implicitHeight + 6)
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+                            opacity: cstSection.cstOn && !cstSection.cstBypassed ? 1.0 : 0.65
+
+                            RowLayout {
+                                id: cstOutGammaRow
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                spacing: 6
+
+                                Text {
+                                    Layout.preferredWidth: 88
+                                    text: qsTr("Output Gamma")
+                                    color: Qt.lighter("#22D3EE", 1.2)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+
+                                ThemedComboBox {
+                                    Layout.fillWidth: true
+                                    model: root.cstOutputGammas
+                                    currentIndex: Math.max(0, Math.min(root.cstOutputGammas.length - 1, Math.round(root.target.param("cstOutputGamma") ?? 0)))
+                                    onActivated: {
+                                        root.colorState.beginEdit(qsTr("Output Gamma"))
+                                        root.colorState.setParam("cstEnabled", 1)
+                                        root.colorState.setParam("cstBypass", 0)
+                                        root.colorState.setParam("cstOutputGamma", currentIndex)
+                                        root.colorState.commitEdit()
+                                    }
+                                }
+                            }
+                        }
+
+                        // 5. Tone Mapping
+                        Rectangle {
+                            width: parent.width
+                            height: Math.max(30, cstToneRow.implicitHeight + 6)
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+                            opacity: cstSection.cstOn && !cstSection.cstBypassed ? 1.0 : 0.65
+
+                            RowLayout {
+                                id: cstToneRow
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                spacing: 6
+
+                                Text {
+                                    Layout.preferredWidth: 88
+                                    text: qsTr("Tone Mapping")
+                                    color: Qt.lighter("#22D3EE", 1.2)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+
+                                ThemedComboBox {
+                                    Layout.fillWidth: true
+                                    model: root.cstToneMaps
+                                    currentIndex: Math.max(0, Math.min(root.cstToneMaps.length - 1, Math.round(root.target.param("cstToneMap") ?? 0)))
+                                    onActivated: {
+                                        root.colorState.beginEdit(qsTr("Tone Mapping"))
+                                        root.colorState.setParam("cstEnabled", 1)
+                                        root.colorState.setParam("cstBypass", 0)
+                                        root.colorState.setParam("cstToneMap", currentIndex)
+                                        root.colorState.commitEdit()
+                                    }
+                                }
+                            }
+                        }
+
+                        // 6. Gamut Mapping
+                        Rectangle {
+                            width: parent.width
+                            height: Math.max(30, cstGamutRow.implicitHeight + 6)
+                            radius: Theme.radiusSm
+                            color: Theme.panelAccent
+                            border.width: 1
+                            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+                            opacity: cstSection.cstOn && !cstSection.cstBypassed ? 1.0 : 0.65
+
+                            RowLayout {
+                                id: cstGamutRow
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                spacing: 6
+
+                                Text {
+                                    Layout.preferredWidth: 88
+                                    text: qsTr("Gamut Mapping")
+                                    color: Qt.lighter("#22D3EE", 1.2)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+
+                                ThemedComboBox {
+                                    Layout.fillWidth: true
+                                    model: root.cstGamutMaps
+                                    currentIndex: Math.max(0, Math.min(root.cstGamutMaps.length - 1, Math.round(root.target.param("cstGamutMap") ?? 2)))
+                                    onActivated: {
+                                        root.colorState.beginEdit(qsTr("Gamut Mapping"))
+                                        root.colorState.setParam("cstEnabled", 1)
+                                        root.colorState.setParam("cstBypass", 0)
+                                        root.colorState.setParam("cstGamutMap", currentIndex)
+                                        root.colorState.commitEdit()
+                                    }
+                                }
+                            }
+                        }
+
+                        // HDR Output Peak Luminance (visible when PQ or HLG output selected)
+                        GradeSlider {
+                            width: parent.width
+                            compact: true
+                            compactLabelWidth: 88
+                            visible: cstSection.hdrOut
+                            enabled: cstSection.cstOn
+                            label: qsTr("Peak (nits)")
+                            from: 100
+                            to: 4000
+                            defaultValue: 1000
+                            stepSize: 50
+                            decimals: 0
+                            bipolar: false
+                            animated: root.isAnimated("cstMaxNits")
+                            value: root.liveOr("cstMaxNits", root.target.param("cstMaxNits") ?? 1000)
+                            onBegan: root.colorState.beginEdit(qsTr("Adjust Peak Luminance"))
+                            onMoved: v => {
+                                root.setLive("cstMaxNits", v)
+                                root.colorState.setParam("cstMaxNits", v)
+                            }
+                            onEnded: {
+                                root.colorState.commitEdit()
+                                root.clearLive("cstMaxNits")
+                            }
+                        }
+
+                        Text {
+                            width: parent.width
+                            visible: cstSection.hdrOut
+                            wrapMode: Text.WordWrap
+                            text: qsTr("Reference white maps to 203 nits. Converting SDR footage into an HDR container does not create captured HDR highlight detail.")
+                            color: Theme.mutedForeground
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeXs
+                        }
+                    }
+                }
+
+                // ── 2. Color Wheels (Lift / Gamma / Gain) ─────────────────────────────
+                CollapsibleSection {
+                    width: parent.width
+                    compact: true
+                    title: qsTr("Color Wheels")
+                    expanded: root.sectionOpen("wheels")
+                    onExpandedChanged: root.setSectionOpen("wheels", expanded)
+
+                    Column {
+                        id: wheelsTab
+                        width: parent.width
+                        spacing: 4
 
                 SectionHeader {
                     title: qsTr("Wheels")
@@ -751,13 +1446,20 @@ PanelFrame {
                     size: 100
                 }
             }
+            }
+
+            // ── 3. Curves (RGB Curves + Hue Curves) ───────────────────────────────
+            CollapsibleSection {
+                width: parent.width
+                compact: true
+                title: qsTr("Curves")
+                expanded: root.sectionOpen("curves")
+                onExpandedChanged: root.setSectionOpen("curves", expanded)
 
             Column {
                 id: curvesTab
                 width: parent.width
-                spacing: Theme.spacingMd
-                visible: root.tab === 2
-                height: visible ? implicitHeight : 0
+                spacing: 4
 
                 GridLayout {
                     id: curveGrid
@@ -833,13 +1535,20 @@ PanelFrame {
                     }
                 }
             }
+            }
+
+            // ── 4. HSL Secondary (8-band HSL + Qualifier) ─────────────────────────
+            CollapsibleSection {
+                width: parent.width
+                compact: true
+                title: qsTr("HSL Secondary")
+                expanded: root.sectionOpen("hsl")
+                onExpandedChanged: root.setSectionOpen("hsl", expanded)
 
             Column {
                 id: hslTab
                 width: parent.width
-                spacing: Theme.spacingMd
-                visible: root.tab === 3
-                height: visible ? implicitHeight : 0
+                spacing: 4
 
                 SectionHeader {
                     title: qsTr("HSL")
@@ -973,6 +1682,7 @@ PanelFrame {
                             required property var modelData
                             readonly property string paramKey: "hsl" + root.hslBands[root.hslBand].param + modelData.suffix
                             width: parent.width
+                            compact: true
                             label: modelData.label
                             from: -1
                             to: 1
@@ -1037,6 +1747,8 @@ PanelFrame {
                             id: qualifierSlider
                             required property var modelData
                             width: parent.width
+                            compact: true
+                            compactLabelWidth: 92
                             enabled: !!root.target.param("qualifierEnabled")
                             label: modelData.label
                             from: modelData.from
@@ -1090,13 +1802,20 @@ PanelFrame {
                     }
                 }
             }
+            }
+
+            // ── 5. Finishing (Film Grain, Glow, Chromatic Aberration, Vignette, Halation)
+            CollapsibleSection {
+                width: parent.width
+                compact: true
+                title: qsTr("Finishing")
+                expanded: root.sectionOpen("finishing")
+                onExpandedChanged: root.setSectionOpen("finishing", expanded)
 
             Column {
                 id: finishingTab
                 width: parent.width
-                spacing: Theme.spacingMd
-                visible: root.tab === 4
-                height: visible ? implicitHeight : 0
+                spacing: 4
 
                 SearchAnchor {
                     searchId: "color-film-grain"
@@ -1229,6 +1948,8 @@ PanelFrame {
                     }
                 }
             }
+            }
+            }
         }
     }
 
@@ -1236,6 +1957,7 @@ PanelFrame {
         id: floatParam
         GradeSlider {
             readonly property var loader: parent
+            compact: true
             label: loader.spec.label
             from: loader.spec.min
             to: loader.spec.max

@@ -5,11 +5,14 @@ import Drift
 Rectangle {
     property string trackType: ""
     property bool transformLayer: false
+    property bool goldenRow: false
     property real rowHeight: 0
 
     width: 3
     height: rowHeight
     color: {
+        if (goldenRow)
+            return "#E8B93C"
         if (transformLayer)
             return Theme.c.trackHeaderTypeStrip.transform
         switch (trackType) {

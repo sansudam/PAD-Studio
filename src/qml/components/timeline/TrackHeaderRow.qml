@@ -286,6 +286,7 @@ Item {
     TrackHeaderTypeStrip {
         trackType: trackLabelRow.trackType
         transformLayer: trackLabelRow.isTransformLayer
+        goldenRow: column.tracks[index].showAsRow === true
         rowHeight: trackLabelRow.column.trackHeight(index)
         opacity: trackLabelRow.trackHidden ? 0.4 : 1
     }

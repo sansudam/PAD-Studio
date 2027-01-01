@@ -7,7 +7,7 @@
 namespace {
 
 #ifdef Q_OS_ANDROID
-constexpr qint64 kBudgetBytes = 16ll * 1024 * 1024;
+constexpr qint64 kBudgetBytes = 32ll * 1024 * 1024;
 #else
 constexpr qint64 kBudgetBytes = 48ll * 1024 * 1024;
 #endif
@@ -59,12 +59,17 @@ QImage ClipThumbnailStore::image(const QString &path, int maxHeight)
     if (path.isEmpty() || m_failed.contains(path))
         return {};
     const auto it = m_images.constFind(path);
+    QImage fallback;
     if (it != m_images.constEnd()) {
         touch(path);
-        return it->image;
+        // Keep returning the cached image if it already matches or exceeds requested detail.
+        if (maxHeight <= 0 || it->requestedHeight <= 0 || maxHeight <= int(it->requestedHeight * 1.25))
+            return it->image;
+        // Otherwise keep showing the older image while a sharper copy decodes in the background.
+        fallback = it->image;
     }
     if (m_pending.contains(path))
-        return {};
+        return fallback;
 
     m_pending.insert(path);
     QPointer<ClipThumbnailStore> self(this);
@@ -73,24 +78,29 @@ QImage ClipThumbnailStore::image(const QString &path, int maxHeight)
         if (!self)
             return;
         QMetaObject::invokeMethod(
-            self.data(), [self, path, image] {
+            self.data(), [self, path, image, maxHeight] {
                 if (self)
-                    self->finish(path, image);
+                    self->finish(path, image, maxHeight);
             },
             Qt::QueuedConnection);
     });
-    return {};
+    return fallback;
 }
 
-void ClipThumbnailStore::finish(const QString &path, const QImage &image)
+void ClipThumbnailStore::finish(const QString &path, const QImage &image, int requestedHeight)
 {
     m_pending.remove(path);
     if (image.isNull()) {
         m_failed.insert(path);
         return;
     }
+    if (const auto existing = m_images.find(path); existing != m_images.end()) {
+        m_bytes -= existing->image.sizeInBytes();
+        m_lru.erase(existing->lru);
+        m_images.erase(existing);
+    }
     m_lru.push_front(path);
-    m_images.insert(path, Entry{image, m_lru.begin()});
+    m_images.insert(path, Entry{image, requestedHeight, m_lru.begin()});
     m_bytes += image.sizeInBytes();
     evict();
     emit imageReady(path);

@@ -173,7 +173,7 @@ PanelFrame {
         viewX: root.timelineViewX
         viewW: root.timelineViewW
         pxPerSecond: root.pxPerSecond
-        touchMode: false
+        touchMode: Theme.touchInput
         multiSelectActive: root.multiSelectActive === true
         totalTracksHeight: root.totalTracksHeightCached
         moveFollowActive: root.moveFollowActive
@@ -649,10 +649,7 @@ PanelFrame {
     // The rule lives in C++ so TimelinePanel, TrackHeaderColumn and AndroidTimeline cannot drift
     // apart — they used to hold three copies of it that had to agree or the headers slid out of
     // line with the rows.
-    function trackHeight(index) {
-        // Reading `tracks` is deliberate: EditorState.trackRowHeight is a plain call with no
-        // binding dependency of its own, so without this a caller's binding would never
-        // re-evaluate when a lane is added or a track's scale changes.
+    function rawTrackHeight(index) {
         Reactive.dependsOn(tracks.length)
         return EditorState.trackRowHeight(index, {
             "video": Theme.trackHeightVideo,
@@ -666,7 +663,39 @@ PanelFrame {
         })
     }
 
-    // Top of a row inside the track column, which stacks the visible rows with a gap.
+    // Track heights respect explicit Short/Default/Tall presets and per-track bottom-edge
+    // resizing; vertical scrolling handles 10-20+ layers cleanly without crushing thumbnails.
+    readonly property real trackAutoFitScale: 1.0
+
+    function trackHeight(index) {
+        const raw = rawTrackHeight(index)
+        if (raw <= 0 || trackAutoFitScale >= 0.999)
+            return raw
+        return Math.max(24, Math.round(raw * trackAutoFitScale))
+    }
+
+    // Height of the live preview gap opened while dragging a clip above/between tracks.
+    readonly property real dropGhostSpacerHeight: {
+        if (!dropCreatesNewTrack)
+            return 0
+        const refIdx = Math.max(0, Math.min(tracks.length - 1, dropNewTrackIndex))
+        const refH = tracks.length > 0 ? trackHeight(refIdx) : Theme.trackHeightVideo
+        return Math.max(30, Math.min(48, refH))
+    }
+
+    // Unshifted top edge of a row (used for the ghost slot itself and hysteresis math).
+    function rawTrackBoundaryY(insertIndex) {
+        var cursor = 0
+        for (var i = 0; i < insertIndex && i < tracks.length; i++) {
+            if (!trackOccupiesARow(i))
+                continue
+            cursor += trackHeight(i) + Theme.trackGap
+        }
+        return cursor
+    }
+
+    // Top of a row inside the track column. Existing tracks (especially the Main Track) stay
+    // strictly anchored at their screen position during a new-layer drop preview.
     function trackRowTop(index) {
         var cursor = 0
         for (var i = 0; i < index && i < tracks.length; i++) {
@@ -677,9 +706,10 @@ PanelFrame {
         return cursor
     }
 
-    // Nested lanes take no row of their own, so they must not contribute a gap either.
+    // Nested lanes take no row of their own unless marked showAsRow (independent golden track adjustments).
     function trackOccupiesARow(index) {
-        return index >= 0 && index < tracks.length && !tracks[index].isAdjustmentLane
+        return index >= 0 && index < tracks.length
+               && (!tracks[index].isAdjustmentLane || tracks[index].showAsRow === true)
     }
 
     // Adjustment layers are tinted by what they act on, so a glance at a lane says whether it is
@@ -688,7 +718,7 @@ PanelFrame {
         if (kind === "audioEffects") return Theme.c.timelineClipItem.adjustmentAudioBackground
         if (kind === "mask") return Theme.c.timelineClipItem.adjustmentMaskBackground
         if (kind === "transform") return Theme.c.timelineClipItem.transformBackground
-        return Theme.c.timelineClipItem.adjustmentVideoBackground
+        return "#D4A22A"
     }
     function clipColor(type) {
         if (type === "text") return Theme.c.timelineClipItem.textBackground;
@@ -822,10 +852,37 @@ PanelFrame {
         return dropTargetAtYForKind(assetKind(assetIndex), y)
     }
 
+    function firstVideoTrackIndex() {
+        for (var i = 0; i < tracks.length; i++) {
+            if (trackOccupiesARow(i) && tracks[i].type === "video")
+                return i
+        }
+        return -1
+    }
+
+    function videoTrackCount() {
+        var n = 0
+        for (var i = 0; i < tracks.length; i++) {
+            if (trackOccupiesARow(i) && tracks[i].type === "video")
+                n++
+        }
+        return n
+    }
+
     function dropTargetAtYForKind(mediaKind, y) {
         const count = tracks.length
         if (count === 0)
             return { "newTrack": true, "insertIndex": 0 }
+
+        // Dragging above row 0 always creates a new layer above the Main/top track.
+        if (y < 0)
+            return { "newTrack": true, "insertIndex": 0 }
+
+        const isVisualBroll = mediaKind === "video" || mediaKind === "image"
+                              || mediaKind === "graphic" || mediaKind === "sticker"
+                              || mediaKind === "emoji"
+        const topVideoIdx = firstVideoTrackIndex()
+        const onlyMainVideo = videoTrackCount() <= 1
 
         var cursor = 0
         for (var i = 0; i < count; i++) {
@@ -840,9 +897,14 @@ PanelFrame {
                     return { "newTrack": true,
                              "insertIndex": y < cursor + h / 2 ? i : i + 1 }
                 const edge = newTrackEdge(i)
-                // Only the topmost row needs a leading band: on every other row
-                // that boundary is already the previous row's trailing band, and
-                // claiming it twice just ate the middle of the track.
+                // Only widen the upper zone on V1 when V2 does not exist yet so dragging a B-Roll
+                // above the Main Track opens V2 effortlessly; once V2 exists, keep the narrow edge
+                // so drops targeting V2 reuse V2 instead of creating unnecessary tracks.
+                const topEdge = (i === topVideoIdx && onlyMainVideo && isVisualBroll)
+                                ? Math.max(edge, h * 0.40)
+                                : edge
+                if (i === topVideoIdx && y < cursor + topEdge)
+                    return { "newTrack": true, "insertIndex": i }
                 if (i === 0 && y < cursor + edge)
                     return { "newTrack": true, "insertIndex": 0 }
                 if (y >= rowEnd - edge)
@@ -1364,10 +1426,22 @@ PanelFrame {
             flick.contentY = Math.max(0, Math.min(maxY, flick.contentY - dy))
     }
 
-    // Viewport geometry read by TimelineTrackArea's lifted-clip autoscroll (same names as AndroidTimeline).
+    // Viewport geometry read by TimelineTrackArea / TimelineTrimHandle autoscroll
+    // (same names as AndroidTimeline so edge-locking & autoscroll work on tablets).
+    property bool scrollLocked: false
     readonly property real seekHeaderHeight: flick.headerHeight
     readonly property real timelineViewY: flick.contentY
     readonly property real timelineViewH: flick.height
+
+    function setScrollLocked(locked) {
+        if (locked === scrollLocked)
+            return
+        scrollLocked = locked
+        if (locked) {
+            contentXAnimation.stop()
+            flick.cancelFlick()
+        }
+    }
 
     // Touch-lift autoscroll and edge-strip scrolling in TimelineTrackArea / TimelineClipItem call
     // this by name. Returns how far the view actually moved.
@@ -1395,6 +1469,13 @@ PanelFrame {
     Column {
         anchors.fill: parent
         anchors.margins: root.border.width
+
+        // === linked multi-timeline tabs ===============================================
+        TimelineSequenceTabs {
+            id: sequenceTabBar
+            width: parent.width
+            height: 28
+        }
 
         // === toolbar =================================================================
         TimelineToolbar {
@@ -1503,6 +1584,40 @@ PanelFrame {
                         visible: parent.width >= addTrackButton.width + width + 3 * Theme.spacingSm
 
                         IconButton {
+                            id: trackHeightPresetButton
+                            glyph: Theme.icons.list
+                            variant: "text"
+                            tooltip: qsTr("Track height presets")
+                            onClicked: trackHeightPresetMenu.open()
+
+                            ThemedContextMenu {
+                                id: trackHeightPresetMenu
+                                y: trackHeightPresetButton.height + 4
+
+                                ThemedMenuItem {
+                                    text: qsTr("Short")
+                                    icon.name: Theme.icons.listChevronsDownUp
+                                    onTriggered: EditorState.setAllTracksHeightScale(0.65)
+                                }
+                                ThemedMenuItem {
+                                    text: qsTr("Default")
+                                    icon.name: Theme.icons.list
+                                    onTriggered: EditorState.setAllTracksHeightScale(1.0)
+                                }
+                                ThemedMenuItem {
+                                    text: qsTr("Tall")
+                                    icon.name: Theme.icons.listChevronsUpDown
+                                    onTriggered: EditorState.setAllTracksHeightScale(1.65)
+                                }
+                                ThemedMenuSeparator {}
+                                ThemedMenuItem {
+                                    text: qsTr("Reset track heights")
+                                    icon.name: Theme.icons.reset
+                                    onTriggered: EditorState.setAllTracksHeightScale(1.0)
+                                }
+                            }
+                        }
+                        IconButton {
                             glyph: Theme.icons.listChevronsDownUp
                             variant: "text"
                             tooltip: qsTr("Shrink all tracks")
@@ -1549,7 +1664,12 @@ PanelFrame {
                                         - Theme.timelineBookmarkRowHeight)
                     labelsWidth: EditorState.preferences.trackLabelsWidth
                     resizable: true
+                    touchMode: Theme.touchInput
                     tracks: root.tracks
+                    autoFitScale: root.trackAutoFitScale
+                    dropCreatesNewTrack: root.dropCreatesNewTrack
+                    dropNewTrackIndex: root.dropNewTrackIndex
+                    dropGhostSpacerHeight: root.dropGhostSpacerHeight
                     contentY: flick.contentY
                     onTimelineWheel: (wheel) => root.handleTimelineWheel(wheel, true)
                     onScrollRequested: (dy) => {
@@ -1578,6 +1698,7 @@ PanelFrame {
                                         headerHeight + root.totalTracksHeightCached
                                         + Theme.trackGap)
                 clip: true
+                interactive: !root.scrollLocked
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.horizontal: AppScrollBar { policy: ScrollBar.AlwaysOn }
                 ScrollBar.vertical: AppScrollBar { }
@@ -1839,7 +1960,7 @@ PanelFrame {
                                 // Drawn inside its parent's row instead of getting one here.
                                 // Column skips invisible children entirely, so this costs no
                                 // spacing either.
-                                visible: !root.tracks[trackIndex].isAdjustmentLane
+                                visible: root.trackOccupiesARow(trackIndex)
                                 width: flick.contentWidth
                                 height: root.trackHeight(trackIndex)
                                 // Faint row tint on hover, and an empty track now
@@ -2131,6 +2252,7 @@ PanelFrame {
                                         timelineColumn: trackColumn
                                         trackIndex: trackClipArea.trackIndex
                                         viewState: timelineViewState
+                                        touchMode: Theme.touchInput
                                     }
 
                                     // Live voiceover recording indicator and waveform on this track

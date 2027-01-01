@@ -82,7 +82,7 @@ Item {
     Column {
         id: contentCol
         width: root.width
-        spacing: Theme.spacingXl
+        spacing: Theme.spacingSm
         EffectsFaceSection {
             width: parent.width
             clipDataRevision: root.clipDataRevision

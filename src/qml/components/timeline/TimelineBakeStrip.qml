@@ -64,13 +64,23 @@ Item {
             MouseArea {
                 id: segMouse
                 anchors.fill: parent
-                anchors.topMargin: -2
+                anchors.topMargin: Theme.touchUi ? -12 : -2
+                anchors.bottomMargin: Theme.touchUi ? -4 : 0
                 hoverEnabled: true
                 acceptedButtons: Qt.RightButton
                 onClicked: {
                     bakeMenu.bakeId = seg.modelData.id
                     bakeMenu.bakeState = seg.modelData.state
                     bakeMenu.popup()
+                }
+
+                TapHandler {
+                    acceptedDevices: PointerDevice.TouchScreen
+                    onLongPressed: {
+                        bakeMenu.bakeId = seg.modelData.id
+                        bakeMenu.bakeState = seg.modelData.state
+                        bakeMenu.popup()
+                    }
                 }
             }
 

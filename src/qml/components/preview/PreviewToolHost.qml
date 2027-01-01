@@ -36,9 +36,11 @@ Item {
         y: host.fillsViewport ? 0 : host.canvas.y
         width: host.fillsViewport ? host.width : host.canvas.width
         height: host.fillsViewport ? host.height : host.canvas.height
-        // Grips step aside while the picture moves under them; crop and guide editing are
-        // sessions of their own and stay up.
-        visible: host.fillsViewport || EditorState.preview.handlesVisible
+        // Grips step aside while the picture moves under them or the user hides the transform
+        // overlay; crop and guide editing are sessions of their own and stay up.
+        visible: host.tool === "transform"
+                 ? EditorState.preview.transformOverlayVisible
+                 : (host.fillsViewport || EditorState.preview.handlesVisible)
         sourceComponent: host.tools[host.tool] || null
     }
 

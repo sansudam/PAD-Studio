@@ -3,6 +3,7 @@ import Drift
 
 Item {
     id: helpButton
+    property bool compact: false
     implicitWidth: helpBtn.implicitWidth
     implicitHeight: helpBtn.implicitHeight
     width: implicitWidth
@@ -14,7 +15,7 @@ Item {
         anchors.fill: parent
         glyph: Theme.icons.help
         variant: "ghost"
-        text: qsTr("Help")
+        text: helpButton.compact ? "" : qsTr("Help")
         active: helpMenu.opened
         tooltip: qsTr("Help and support")
         tooltipBody: qsTr("Guides, keyboard shortcuts, updates and diagnostics")

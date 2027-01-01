@@ -45,6 +45,23 @@ Column {
     property bool decibels: false
     // Phone rows only: extra controls (a link toggle) after the readout.
     default property alias trailing: compactExtra.data
+    // Optional override for compact label column width (e.g. 54 px for aligned Inspector columns).
+    property real compactLabelWidth: -1
+    // Optional neon accent color & subtle separated pill frame (matching Area 1 Media tabs).
+    property color accentColor: "transparent"
+    property bool neonBox: false
+    readonly property bool hasAccent: accentColor.a > 0 || denseRow
+    readonly property color effectiveNeon: {
+        if (accentColor.a > 0)
+            return accentColor
+        const palette = ["#F5B942", "#60A5FA", "#34D399", "#C084FC", "#F472B6",
+                         "#22D3EE", "#FB923C", "#A3E635", "#2DD4BF", "#F87171", "#818CF8"]
+        const key = (propDef && propDef.label) ? propDef.label : ""
+        let h = 0
+        for (let i = 0; i < key.length; ++i)
+            h = (h * 31 + key.charCodeAt(i)) | 0
+        return palette[Math.abs(h) % palette.length]
+    }
 
     // An animated property is tinted with its curve colour so the row, its chip and its curve on
     // the keyframe strip read as one series. Clicking the label switches the animation off without
@@ -59,13 +76,13 @@ Column {
 
     spacing: compactRow ? 0 : (Theme.touchInput ? Theme.spacingXs : 4)
 
-    // On a phone the readout joins the label above the slider and the slider takes the full width,
-    // and the key buttons grow to finger size.
-    readonly property bool phoneLayout: Theme.touchInput && useSlider
-    // On a phone each property is one line: key button, label, slider, readout.
-    readonly property bool compactRow: Theme.phone && useSlider
-    readonly property real keyButtonSize: Theme.touchInput ? (Theme.phone ? Theme.androidIconButtonVisual : Theme.androidMinTouchTarget) : 24
-    readonly property real navButtonSize: Theme.touchInput ? (Theme.phone ? 28 : Theme.androidMinTouchTarget - Theme.spacingMd) : 20
+    // Desktop & tablet slider rows use a compact single-line DaVinci Resolve layout
+    // (label left, slider middle, value right, reset & keyframe diamond aligned right).
+    readonly property bool denseRow: !Theme.phone && useSlider
+    readonly property bool compactRow: useSlider
+    readonly property bool phoneLayout: false
+    readonly property real keyButtonSize: denseRow ? 22 : (Theme.phone ? Theme.androidIconButtonVisual : 24)
+    readonly property real navButtonSize: denseRow ? 18 : (Theme.phone ? 28 : 20)
 
     // Bumped whenever external state that affects the displayed value changes.
     // TextField/Slider bindings are fragile once the user interacts; this forces
@@ -160,6 +177,8 @@ Column {
     function sliderReadout(v) {
         if (!decibels)
             return displayReadout(v)
+        if (denseRow && root.width < 290)
+            return formatDb(v)
         return formatDb(v) + " (" + Math.round(v * 100) + "%)"
     }
 
@@ -491,7 +510,7 @@ Column {
 
             Item {
                 id: easingButton
-                readonly property real buttonSize: Theme.touchInput ? (Theme.phone ? 28 : Theme.androidMinTouchTarget - Theme.spacingMd) : 22
+                readonly property real buttonSize: root.denseRow ? 20 : (Theme.touchInput ? (Theme.phone ? 28 : Theme.androidMinTouchTarget - Theme.spacingMd) : 22)
                 parent: root.compactRow ? valueRow : headerRow
                 visible: root.activeKey !== null && root.keyframeList.length >= 2
                 anchors.verticalCenter: parent.verticalCenter
@@ -544,91 +563,48 @@ Column {
         }
     }
 
-    // --- Value row: add/remove a key at the playhead, then the editor ---------
-    Row {
-        id: valueRow
+    // --- Value row: label left, slider middle, value right, reset & keyframe aligned right ---
+    Item {
         width: root.width
-        spacing: 6
-        // Width left for the editor once the key button has taken its share.
-        readonly property real editorWidth: width - (root.animated ? keyframeNavRow.width : singleKeyButton.width) - spacing
-                                            - (root.compactRow ? compactLabel.width + spacing + compactReset.width
-                                                                 + (compactReset.visible ? spacing : 0)
-                                                                 + (compactExtra.children.length > 0 ? compactExtra.width + spacing : 0)
-                                                                 + (easingButton.visible ? easingButton.width + spacing : 0)
-                                                               : 0)
+        height: root.denseRow ? 28 : valueRow.implicitHeight
+        visible: true
+
+        readonly property bool showNeonFrame: root.denseRow
+
+        Rectangle {
+            visible: parent.showNeonFrame
+            anchors.fill: parent
+            radius: Theme.radiusSm
+            color: Theme.panelAccent
+            border.width: 1
+            border.color: Qt.lighter(Theme.panelBorder, 1.25)
+        }
 
         Row {
-            id: keyframeNavRow
-            spacing: Theme.touchInput ? 0 : 2
+            id: valueRow
+            x: parent.showNeonFrame ? 6 : 0
+            width: parent.width - (parent.showNeonFrame ? 12 : 0)
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.animated
-
-            IconButton {
-                id: prevKeyButton
-                buttonSize: root.navButtonSize
-                iconSize: root.phoneLayout ? Theme.iconSizeBase : 12
-                glyph: Theme.icons.chevronLeft
-                tooltip: qsTr("Previous keyframe")
-                enabled: root.hasPrevKeyframe
-                onClicked: {
-                    EditorState.showKeyframeGraphProperty(root.propDef.key)
-                    root.goToPrevKeyframe()
-                }
-            }
-
-            ChannelKeyButton {
-                id: keyButton
-                width: root.keyButtonSize
-                height: root.keyButtonSize
-                anchors.verticalCenter: parent.verticalCenter
-                keyframeList: root.keyframeList
-                label: root.propDef.label
-                onAddRequested: {
-                    EditorState.showKeyframeGraphProperty(root.propDef.key)
-                    root.commitValue(root.currentValue)
-                }
-                onRemoveRequested: {
-                    EditorState.showKeyframeGraphProperty(root.propDef.key)
-                    EditorState.removeClipKeyframe(
-                        EditorState.selectedTrack, EditorState.selectedClip, root.propDef.key,
-                        root.activeKey.seconds)
-                }
-            }
-
-            IconButton {
-                id: nextKeyButton
-                buttonSize: root.navButtonSize
-                iconSize: root.phoneLayout ? Theme.iconSizeBase : 12
-                glyph: Theme.icons.chevronRight
-                tooltip: qsTr("Next keyframe")
-                enabled: root.hasNextKeyframe
-                onClicked: {
-                    EditorState.showKeyframeGraphProperty(root.propDef.key)
-                    root.goToNextKeyframe()
-                }
-            }
-        }
-
-        ChannelKeyButton {
-            id: singleKeyButton
-            visible: !root.animated
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.keyButtonSize
-            height: root.keyButtonSize
-            keyframeList: root.keyframeList
-            label: root.propDef.label
-            onAddRequested: {
-                EditorState.showKeyframeGraphProperty(root.propDef.key)
-                root.commitValue(root.currentValue)
-            }
-        }
+            spacing: root.denseRow ? 4 : 6
+        // Width left for the editor once the label, reset, key controls and extras take their share.
+        readonly property real editorWidth: Math.max(
+            36,
+            width - (root.animated ? keyframeNavRow.width : singleKeyButton.width) - spacing
+                  - (root.compactRow
+                     ? compactLabel.width + spacing
+                       + (compactResetSlot.visible ? compactResetSlot.width + spacing : 0)
+                       + (compactExtra.visible ? compactExtra.implicitWidth + spacing : 0)
+                       + (easingButton.visible ? easingButton.width + spacing : 0)
+                     : 0))
 
         Row {
             id: compactLabel
             visible: root.compactRow
-            width: root.compactRow ? Theme.phoneLabelWidth : 0
+            width: root.compactRow
+                   ? (root.compactLabelWidth >= 0 ? root.compactLabelWidth : (root.denseRow ? 54 : Theme.phoneLabelWidth))
+                   : 0
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
+            spacing: root.denseRow ? 2 : 4
 
             KeyframeDiamond {
                 anchors.verticalCenter: parent.verticalCenter
@@ -645,14 +621,18 @@ Column {
             }
 
             Text {
-                width: parent.width - (root.animated ? Theme.iconSizeBase + parent.spacing : 0)
+                width: parent.width - (root.animated ? (root.denseRow ? 14 : Theme.iconSizeBase) + parent.spacing : 0)
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.propDef.label
                 elide: Text.ElideRight
-                color: Theme.c.propertyKeyframeRow.foreground
+                color: root.hasAccent
+                       ? Qt.lighter(root.effectiveNeon, 1.2)
+                       : (root.animated && root.keyframesEnabled
+                          ? Theme.c.propertyKeyframeRow.foreground
+                          : (root.denseRow ? Theme.c.propertyKeyframeRow.foregroundMuted : Theme.c.propertyKeyframeRow.foreground))
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSm
-                font.weight: root.animated && root.keyframesEnabled ? Font.Medium : Font.Normal
+                font.pixelSize: root.denseRow ? Theme.fontSizeXs : Theme.fontSizeSm
+                font.weight: root.hasAccent || (root.animated && root.keyframesEnabled) ? Font.Medium : Font.Normal
             }
         }
 
@@ -724,22 +704,20 @@ Column {
             id: sliderRow
             visible: root.useSlider
             width: valueRow.editorWidth
-            spacing: 8
+            spacing: root.denseRow ? 4 : 8
 
             ThemedSlider {
                 id: valueSlider
                 lockWhilePlaying: !root.editableWhilePlaying || root.animated || EditorState.recordKeyframes
                 label: root.propDef.label
-                width: (root.compactRow ? parent.width - readoutBox.width - parent.spacing
-                                        : (root.phoneLayout ? parent.width : parent.width - readoutBox.width - parent.spacing))
-                       - (turnsBox.visible ? turnsBox.width + parent.spacing : 0)
-                height: root.compactRow ? Theme.androidControlHeight
-                                        : (root.phoneLayout ? Theme.androidRowHeight : implicitHeight)
-                containmentMask: root.compactRow ? sliderHit : null
+                width: Math.max(24, parent.width - readoutBox.width - parent.spacing
+                                    - (turnsBox.visible ? turnsBox.width + parent.spacing : 0))
+                height: root.denseRow ? 24 : Theme.androidControlHeight
+                containmentMask: sliderHit
                 Item {
                     id: sliderHit
                     anchors.fill: parent
-                    anchors.topMargin: -(Theme.androidMinTouchTarget - valueSlider.height) / 2
+                    anchors.topMargin: -Math.max(0, ((root.denseRow ? 32 : Theme.androidMinTouchTarget) - valueSlider.height) / 2)
                     anchors.bottomMargin: anchors.topMargin
                 }
                 anchors.verticalCenter: parent.verticalCenter
@@ -826,9 +804,9 @@ Column {
             // Whole turns of a rotation, edited like the readout: drag to step, click to type.
             Item {
                 id: turnsBox
-                visible: root.turns
-                width: Math.max(root.compactRow ? 36 : 40,
-                                turnsText.implicitWidth + (root.compactRow ? Theme.spacingSm : Theme.spacingMd) * 2)
+                visible: root.turns && (!root.denseRow || root.shownTurns !== 0 || typing)
+                width: Math.max(root.denseRow ? 28 : 36,
+                                turnsText.implicitWidth + (root.denseRow ? 6 : Theme.spacingSm * 2))
                 height: readoutBox.height
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -860,14 +838,14 @@ Column {
                 Text {
                     id: turnsText
                     anchors.right: parent.right
-                    anchors.rightMargin: root.compactRow ? Theme.spacingSm : Theme.spacingMd
+                    anchors.rightMargin: root.denseRow ? 3 : Theme.spacingSm
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !turnsBox.typing
                     text: root.shownTurns + "×"
                     color: root.shownTurns !== 0 ? Theme.c.propertyKeyframeRow.foreground
                                                  : Theme.c.propertyKeyframeRow.foregroundMuted
-                    font.family: root.phoneLayout ? Theme.fontFamily : Theme.monoFontFamily
-                    font.pixelSize: Theme.fontSizeSm
+                    font.family: Theme.monoFontFamily
+                    font.pixelSize: root.denseRow ? Theme.fontSizeXs : Theme.fontSizeSm
                 }
 
                 ThemedTextField {
@@ -927,14 +905,12 @@ Column {
             // Escape discards.
             Item {
                 id: readoutBox
-                parent: root.phoneLayout && !root.compactRow ? headerReadout : sliderRow
-                // The dB readout's width swings with the value ("0.0 dB (100%)" vs "-∞ dB
-                // (0%)"), and the slider is sized off this — so hold a floor wide enough for
-                // the longest form, or the track resizes under the thumb mid-drag.
-                width: Math.max(root.decibels && !root.compactRow ? 112 : (root.compactRow ? 52 : 48),
-                                readout.implicitWidth + (root.compactRow ? Theme.spacingSm : Theme.spacingMd) * 2)
-                height: root.compactRow ? Theme.androidControlHeight
-                                        : (root.phoneLayout ? readout.implicitHeight + Theme.spacingMd : Theme.controlHeightSm)
+                parent: sliderRow
+                readonly property real minFloor: root.decibels
+                                                 ? (root.denseRow && root.width < 290 ? 52 : 88)
+                                                 : (root.denseRow ? 48 : 52)
+                width: Math.max(minFloor, readout.implicitWidth + (root.denseRow ? 8 : Theme.spacingSm * 2))
+                height: root.denseRow ? 24 : Theme.androidControlHeight
                 anchors.verticalCenter: parent.verticalCenter
 
                 property bool typing: false
@@ -972,14 +948,15 @@ Column {
                 Text {
                     id: readout
                     anchors.right: parent.right
-                    anchors.rightMargin: Theme.spacingMd
+                    anchors.rightMargin: root.denseRow ? 4 : Theme.spacingMd
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !readoutBox.typing
                     horizontalAlignment: Text.AlignRight
                     text: root.sliderReadout(root.displayedValue)
-                    color: Theme.c.propertyKeyframeRow.foreground
-                    font.family: root.phoneLayout ? Theme.fontFamily : Theme.monoFontFamily
-                    font.pixelSize: Theme.fontSizeSm
+                    color: root.hasAccent ? Qt.lighter(root.effectiveNeon, 1.25)
+                                          : Theme.c.propertyKeyframeRow.foreground
+                    font.family: Theme.monoFontFamily
+                    font.pixelSize: root.denseRow ? Theme.fontSizeXs : Theme.fontSizeSm
                 }
 
                 ThemedTextField {
@@ -989,8 +966,8 @@ Column {
                     implicitHeight: Theme.controlHeightSm
                     topPadding: 0
                     bottomPadding: 0
-                    leftPadding: Theme.spacingMd
-                    rightPadding: Theme.spacingMd
+                    leftPadding: root.denseRow ? 4 : Theme.spacingMd
+                    rightPadding: root.denseRow ? 4 : Theme.spacingMd
                     horizontalAlignment: TextInput.AlignRight
                     verticalAlignment: TextInput.AlignVCenter
                     onAccepted: readoutBox.finishTyping(true)
@@ -1021,23 +998,98 @@ Column {
             }
         }
 
-        IconButton {
-            id: compactReset
-            visible: root.compactRow && root.resetGroup !== ""
-            width: visible ? implicitWidth : 0
+        Item {
+            id: compactResetSlot
+            visible: root.denseRow || (root.compactRow && root.resetGroup !== "")
+            width: root.denseRow ? 20 : (compactReset.visible ? compactReset.implicitWidth : 0)
+            height: root.denseRow ? 20 : (compactReset.visible ? compactReset.implicitHeight : 0)
             anchors.verticalCenter: parent.verticalCenter
-            buttonSize: Theme.androidIconButtonVisual
-            iconSize: Theme.iconSizeBase
-            glyph: Theme.icons.reset
-            Accessible.name: qsTr("Reset %1").arg(root.propDef.label.toLowerCase())
-            onClicked: EditorState.resetClipTransformGroup(
-                           EditorState.selectedTrack, EditorState.selectedClip, root.resetGroup)
+
+            IconButton {
+                id: compactReset
+                anchors.centerIn: parent
+                visible: root.compactRow && root.resetGroup !== ""
+                buttonSize: root.denseRow ? 20 : Theme.androidIconButtonVisual
+                iconSize: root.denseRow ? 12 : Theme.iconSizeBase
+                glyph: Theme.icons.reset
+                tooltip: qsTr("Reset %1").arg(root.propDef.label.toLowerCase())
+                Accessible.name: qsTr("Reset %1").arg(root.propDef.label.toLowerCase())
+                onClicked: EditorState.resetClipTransformGroup(
+                               EditorState.selectedTrack, EditorState.selectedClip, root.resetGroup)
+            }
+        }
+
+        Row {
+            id: keyframeNavRow
+            spacing: Theme.touchInput ? 0 : 2
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.animated
+
+            IconButton {
+                id: prevKeyButton
+                buttonSize: root.navButtonSize
+                iconSize: root.denseRow ? 11 : Theme.iconSizeBase
+                glyph: Theme.icons.chevronLeft
+                tooltip: qsTr("Previous keyframe")
+                enabled: root.hasPrevKeyframe
+                onClicked: {
+                    EditorState.showKeyframeGraphProperty(root.propDef.key)
+                    root.goToPrevKeyframe()
+                }
+            }
+
+            ChannelKeyButton {
+                id: keyButton
+                width: root.keyButtonSize
+                height: root.keyButtonSize
+                anchors.verticalCenter: parent.verticalCenter
+                keyframeList: root.keyframeList
+                label: root.propDef.label
+                onAddRequested: {
+                    EditorState.showKeyframeGraphProperty(root.propDef.key)
+                    root.commitValue(root.currentValue)
+                }
+                onRemoveRequested: {
+                    EditorState.showKeyframeGraphProperty(root.propDef.key)
+                    EditorState.removeClipKeyframe(
+                        EditorState.selectedTrack, EditorState.selectedClip, root.propDef.key,
+                        root.activeKey.seconds)
+                }
+            }
+
+            IconButton {
+                id: nextKeyButton
+                buttonSize: root.navButtonSize
+                iconSize: root.denseRow ? 11 : Theme.iconSizeBase
+                glyph: Theme.icons.chevronRight
+                tooltip: qsTr("Next keyframe")
+                enabled: root.hasNextKeyframe
+                onClicked: {
+                    EditorState.showKeyframeGraphProperty(root.propDef.key)
+                    root.goToNextKeyframe()
+                }
+            }
+        }
+
+        ChannelKeyButton {
+            id: singleKeyButton
+            visible: !root.animated
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.keyButtonSize
+            height: root.keyButtonSize
+            keyframeList: root.keyframeList
+            label: root.propDef.label
+            onAddRequested: {
+                EditorState.showKeyframeGraphProperty(root.propDef.key)
+                root.commitValue(root.currentValue)
+            }
         }
 
         Row {
             id: compactExtra
-            visible: root.compactRow
+            visible: root.compactRow && implicitWidth > 0
             anchors.verticalCenter: parent.verticalCenter
+        }
         }
     }
 }

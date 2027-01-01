@@ -512,19 +512,27 @@ void AppController::normalizeAdjustmentLanes(drift::Project &project) const
             project.tracks().removeAt(i);
     }
 
-    // Re-gather each parent's lanes directly below it. Lanes keep their relative order, so the
-    // sequence their effects apply in survives a track move — and moving a track carries its
-    // lanes along, which is what makes reordering behave.
+    // Re-gather each parent's visible CapCut-style adjustment rows (showAsRow == true) directly
+    // ABOVE it, and hidden nested lanes directly BELOW it. Lanes keep their relative order, so
+    // the sequence their effects apply in survives a track move — and moving a track carries its
+    // lanes along.
     QList<drift::Track> ordered;
     ordered.reserve(project.tracks().size());
     QSet<QString> placed;
     for (const drift::Track &track : project.tracks()) {
         if (track.isAdjustmentLane())
             continue;
+        for (const drift::Track &lane : project.tracks()) {
+            if (lane.isAdjustmentLane() && lane.showAsRow && lane.parentTrackId == track.id
+                && !placed.contains(lane.id)) {
+                ordered.append(lane);
+                placed.insert(lane.id);
+            }
+        }
         ordered.append(track);
         placed.insert(track.id);
         for (const drift::Track &lane : project.tracks()) {
-            if (lane.isAdjustmentLane() && lane.parentTrackId == track.id
+            if (lane.isAdjustmentLane() && !lane.showAsRow && lane.parentTrackId == track.id
                 && !placed.contains(lane.id)) {
                 ordered.append(lane);
                 placed.insert(lane.id);
@@ -740,6 +748,111 @@ void AppController::addAdjustmentTrack(const QString &kind)
     int clipIndex = -1;
     if (!newClipId.isEmpty() && findClipById(m_project, newClipId, &trackIndex, &clipIndex))
         selectClip(trackIndex, clipIndex);
+}
+
+void AppController::addTrackAdjustmentLayer(int videoTrackIndex)
+{
+    const auto resolveVideoParent = [this](int idx) -> int {
+        if (idx < 0 || idx >= m_project.tracks().size())
+            return -1;
+        const drift::Track &t = m_project.tracks().at(idx);
+        if (t.type == drift::TrackType::Video)
+            return idx;
+        if (t.isAdjustmentLane() && !t.parentTrackId.isEmpty()) {
+            const int p = m_project.trackIndexById(t.parentTrackId);
+            if (p >= 0 && m_project.tracks().at(p).type == drift::TrackType::Video)
+                return p;
+        }
+        return -1;
+    };
+
+    int parentIndex = resolveVideoParent(videoTrackIndex);
+    if (parentIndex < 0)
+        parentIndex = resolveVideoParent(m_selectedTrack);
+    if (parentIndex < 0) {
+        // Default to the bottom-most video track (Main Video Track / V1).
+        for (int i = m_project.tracks().size() - 1; i >= 0; --i) {
+            if (m_project.tracks().at(i).type == drift::TrackType::Video) {
+                parentIndex = i;
+                break;
+            }
+        }
+    }
+    if (parentIndex < 0) {
+        setLastMessage(tr("Add a video track before adding an adjustment layer"), QStringLiteral("warning"));
+        return;
+    }
+
+    const drift::Project before = m_project;
+    m_project.ensureTrackIds();
+
+    const drift::Track parentTrack = m_project.tracks().at(parentIndex);
+    const QString parentId = parentTrack.id;
+    const QString parentLabel = localizedTrackLabel(parentTrack);
+
+    drift::TimeUs trackEndUs = 0;
+    for (const drift::Clip &c : parentTrack.clips)
+        trackEndUs = qMax(trackEndUs, c.timelineEnd());
+
+    drift::TimeUs startUs = m_playheadUs;
+    drift::TimeUs durUs = drift::imageClipDurationUs();
+    if (trackEndUs > 0) {
+        if (startUs >= trackEndUs)
+            startUs = 0;
+        durUs = qMax(drift::secondsToUs(2.0), trackEndUs - startUs);
+    }
+
+    // Reuse an existing visible showAsRow adjustment track belonging to this parent video track
+    // if the new clip doesn't overlap an existing clip there; otherwise create a new golden row
+    // directly above the parent video track so multiple adjustment layers on one track work cleanly.
+    int laneIndex = -1;
+    for (const int idx : drift::adjustmentLaneIndexes(m_project, parentIndex)) {
+        const drift::Track &lane = m_project.tracks().at(idx);
+        if (!lane.showAsRow || lane.locked)
+            continue;
+        bool overlaps = false;
+        for (const drift::Clip &existing : lane.clips) {
+            if (startUs < existing.timelineEnd() && existing.timelineStart < startUs + durUs) {
+                overlaps = true;
+                break;
+            }
+        }
+        if (!overlaps) {
+            laneIndex = idx;
+            break;
+        }
+    }
+
+    if (laneIndex < 0) {
+        drift::Track lane;
+        lane.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        lane.type = drift::TrackType::Adjustment;
+        lane.adjustmentScope = drift::AdjustmentScope::ParentTrack;
+        lane.parentTrackId = parentId;
+        lane.showAsRow = true;
+        lane.heightScale = 1.0;
+        lane.name = tr("Adj - %1").arg(parentLabel);
+        const int insertAt = m_project.trackIndexById(parentId);
+        laneIndex = qBound(0, insertAt, int(m_project.tracks().size()));
+        m_project.tracks().insert(laneIndex, lane);
+    }
+
+    drift::Clip clip = buildAdjustmentClip(QString(), startUs, durUs);
+    clip.adjustmentKind = drift::AdjustmentKind::VideoEffects;
+    clip.linkedClipId.clear(); // Applies to ALL overlapping clips on parentTrackId.
+    clip.name = tr("Adjustment - %1").arg(parentLabel);
+    const QString newClipId = clip.id;
+
+    m_project.tracks()[laneIndex].clips.append(clip);
+    normalizeAdjustmentLanes(m_project);
+
+    pushProjectEdit(before, tr("Add adjustment layer"));
+    finishEdit(tr("Adjustment layer added for %1").arg(parentLabel));
+
+    int finalTrack = -1;
+    int finalClip = -1;
+    if (findClipById(m_project, newClipId, &finalTrack, &finalClip))
+        selectClip(finalTrack, finalClip);
 }
 
 void AppController::moveAdjustmentToLane(int fromTrack, int fromClip, int parentTrackIndex,

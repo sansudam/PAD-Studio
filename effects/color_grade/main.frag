@@ -25,6 +25,10 @@ uniform float qualifierLumLow; uniform float qualifierLumHigh; uniform float qua
 uniform float curveMaster_identity; uniform float curveR_identity; uniform float curveG_identity;
 uniform float curveB_identity; uniform float curveHueHue_identity; uniform float curveHueSat_identity;
 uniform float curveHueLum_identity; uniform float look_identity;
+uniform float cstEnabled; uniform float cstBypass;
+uniform float cstInputSpace; uniform float cstInputGamma;
+uniform float cstOutputSpace; uniform float cstOutputGamma;
+uniform float cstToneMap; uniform float cstGamutMap; uniform float cstMaxNits;
 
 float Y(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -183,13 +187,298 @@ float shadowsHighlights(float y, float top) {
     return 1.0 + (y - top) * m1;
 }
 
+// GLSL ES 3.00 §8.2: pow(0.0, y) can be undefined (NaN) on mobile GPUs such as Adreno/Mali.
+float cstPow(float x, float p) {
+    return x <= 0.0 ? 0.0 : pow(max(x, 1e-7), p);
+}
+
+// ── Color Space Transform (CST) ──────────────────────────────────────────────
+// Matrices computed to CIE XYZ (D65); DCI-P3 (D63) is Bradford-adapted to D65.
+mat3 cstToXyz(int s) {
+    // 0: Rec.709
+    if (s == 0) return mat3(0.4123908, 0.2126390, 0.0193308, 0.3575843, 0.7151687, 0.1191948, 0.1804808, 0.0721923, 0.9505322);
+    // 1: Rec.2020
+    if (s == 1) return mat3(0.6369580, 0.2627002, 0.0000000, 0.1446169, 0.6779981, 0.0280727, 0.1688810, 0.0593017, 1.0609851);
+    // 2: DCI-P3 (D63->D65)
+    if (s == 2) return mat3(0.4592517, 0.2151505, 0.0002720, 0.2957918, 0.7091336, 0.0469395, 0.1954125, 0.0757159, 1.0418462);
+    // 3: sRGB
+    if (s == 3) return mat3(0.4123908, 0.2126390, 0.0193308, 0.3575843, 0.7151687, 0.1191948, 0.1804808, 0.0721923, 0.9505322);
+    // 4: DaVinci Wide Gamut
+    if (s == 4) return mat3(0.7006224, 0.2741185, -0.0989629, 0.1487748, 0.8736319, -0.1378953, 0.1010587, -0.1477504, 1.3259160);
+    // 5: ARRI Wide Gamut 3
+    if (s == 5) return mat3(0.6380076, 0.2919538, 0.0027983, 0.2147039, 0.8238410, -0.0670342, 0.0977445, -0.1157948, 1.1532937);
+    // 6: Sony S-Gamut3.Cine
+    if (s == 6) return mat3(0.5990839, 0.2150758, -0.0320658, 0.2489255, 0.8850685, -0.0276584, 0.1024465, -0.1001443, 1.1487820);
+    // 7: Canon Cinema Gamut
+    if (s == 7) return mat3(0.7160496, 0.2612614, -0.0096763, 0.1296835, 0.8696421, -0.2364816, 0.1047228, -0.1309035, 1.3352157);
+    // 8: Blackmagic Wide Gamut Gen 4/5
+    if (s == 8) return mat3(0.6065384, 0.2679929, -0.0294426, 0.2204127, 0.8327484, -0.0866124, 0.1235048, -0.1007413, 1.2051127);
+    // 9: DJI D-Gamut (official DJI Cinema Color System whitepaper, D65)
+    if (s == 9) return mat3(0.6481720, 0.2830047, -0.0182584, 0.1940581, 0.8131961, -0.0831678, 0.1082258, -0.0962007, 1.1904839);
+    // 10: DJI D-Log M Gamut (measured fit to official DJI D-Log M LUTs, D65)
+    if (s == 10) return mat3(0.4814696, 0.2212958, -0.0212351, 0.2487195, 0.7052059, -0.0691509, 0.2202669, 0.0734983, 1.1794438);
+    // 11: Sony S-Gamut (official Sony whitepaper, D65: R 0.730/0.280, G 0.140/0.855, B 0.100/-0.050)
+    if (s == 11) return mat3(0.7064827, 0.2709797, -0.0096778, 0.1288010, 0.7866064, 0.0046000, 0.1151722, -0.0575861, 1.0941356);
+    // 12: Panasonic V-Gamut (official Panasonic whitepaper, D65: R 0.730/0.280, G 0.165/0.840, B 0.100/-0.030)
+    if (s == 12) return mat3(0.6796445, 0.2606856, -0.0093102, 0.1522114, 0.7748945, -0.0046125, 0.1186000, -0.0355800, 1.1029804);
+    return mat3(0.4123908, 0.2126390, 0.0193308, 0.3575843, 0.7151687, 0.1191948, 0.1804808, 0.0721923, 0.9505322);
+}
+
+mat3 cstFromXyz(int s) {
+    // 0: Rec.709
+    if (s == 0) return mat3(3.2409699, -0.9692436, 0.0556301, -1.5373832, 1.8759675, -0.2039770, -0.4986108, 0.0415551, 1.0569715);
+    // 1: Rec.2020
+    if (s == 1) return mat3(1.7166512, -0.6666844, 0.0176399, -0.3556708, 1.6164812, -0.0427706, -0.2533663, 0.0157685, 0.9421031);
+    // 2: DCI-P3 (D63->D65)
+    if (s == 2) return mat3(2.6902259, -0.8200822, 0.0362458, -1.0940019, 1.7504809, -0.0785808, -0.4250823, 0.0266020, 0.9587470);
+    // 3: sRGB
+    if (s == 3) return mat3(3.2409699, -0.9692436, 0.0556301, -1.5373832, 1.8759675, -0.2039770, -0.4986108, 0.0415551, 1.0569715);
+    // 4: DaVinci Wide Gamut
+    if (s == 4) return mat3(1.5166720, -0.4649171, 0.0648490, -0.2814780, 1.2514238, 0.1091393, -0.1469636, 0.1748846, 0.7614146);
+    return mat3(3.2409699, -0.9692436, 0.0556301, -1.5373832, 1.8759675, -0.2039770, -0.4986108, 0.0415551, 1.0569715);
+}
+
+vec3 cstLumaWeights(int s) {
+    if (s == 1) return vec3(0.2627002, 0.6779981, 0.0593017);
+    if (s == 2) return vec3(0.2151505, 0.7091336, 0.0757159);
+    if (s == 4) return vec3(0.2741185, 0.8736319, -0.1477504);
+    return vec3(0.2126390, 0.7151687, 0.0721923);
+}
+
+float cstDecodeScalar(float x, int g) {
+    if (g == 0) { // Rec.709
+        return x < 0.081 ? x / 4.5 : cstPow((x + 0.099) / 1.099, 1.0 / 0.45);
+    }
+    if (g == 1) { // Gamma 2.4
+        return cstPow(x, 2.4);
+    }
+    if (g == 2) { // Gamma 2.2
+        return cstPow(x, 2.2);
+    }
+    if (g == 3) { // sRGB
+        return x <= 0.04045 ? x / 12.92 : cstPow((x + 0.055) / 1.055, 2.4);
+    }
+    if (g == 4) { // Cineon Film Log
+        float bo = 0.0107978;
+        return (pow(10.0, (clamp(x, -0.5, 1.5) * 1023.0 - 685.0) / 300.0) - bo) / (1.0 - bo);
+    }
+    if (g == 5) { // ARRI LogC3 (EI 800)
+        return x > 0.1496582 ? (pow(10.0, (clamp(x, -0.5, 1.5) - 0.385537) / 0.247190) - 0.052272) / 5.555556
+                             : (x - 0.092809) / 5.367655;
+    }
+    if (g == 6) { // ARRI LogC4
+        float a = 2231.8263091;
+        float b = 0.9071359;
+        float c = 0.0928641;
+        return x >= 0.0 ? (pow(2.0, clamp(14.0 * ((x - c) / b) + 6.0, -30.0, 20.0)) - 64.0) / a
+                        : x * 0.1135972 - 0.0180570;
+    }
+    if (g == 7) { // Sony S-Log3
+        float cut = 171.2102947 / 1023.0;
+        return x >= cut ? pow(10.0, (clamp(x, 0.0, 1.5) * 1023.0 - 420.0) / 261.5) * 0.19 - 0.01
+                        : (x * 1023.0 - 95.0) * 0.01125 / (171.2102947 - 95.0);
+    }
+    if (g == 8) { // Canon Log 2
+        float cut = 0.0928641;
+        return x >= cut ? (pow(10.0, clamp((x - cut) / 0.2413608, -10.0, 10.0)) - 1.0) / 87.099375
+                        : -(pow(10.0, clamp((cut - x) / 0.2413608, -10.0, 10.0)) - 1.0) / 87.099375;
+    }
+    if (g == 9) { // Canon Log 3
+        if (x > 0.1527789)
+            return (pow(10.0, clamp((x - 0.1278390) / 0.3672685, -10.0, 10.0)) - 1.0) / 14.98325;
+        if (x < 0.0974655)
+            return -(pow(10.0, clamp((0.1278390 - x) / 0.3672685, -10.0, 10.0)) - 1.0) / 14.98325;
+        return (x - 0.1251222) / 1.9754798;
+    }
+    if (g == 10) { // Blackmagic Film Gen 5
+        float logCut = 8.2836059 * 0.005 + 0.0924658;
+        return x < logCut ? (x - 0.0924658) / 8.2836059
+                          : exp(clamp((x - 0.5300133) / 0.0869288, -20.0, 15.0)) - 0.0054941;
+    }
+    if (g == 11) { // DaVinci Intermediate
+        return x <= 0.0274067 ? x / 10.4442686
+                              : pow(2.0, clamp(x / 0.0732925 - 7.0, -30.0, 20.0)) - 0.0075;
+    }
+    if (g == 12) { // DJI D-Log (official DJI Cinema Color System whitepaper)
+        return x <= 0.14 ? (x - 0.0929) / 6.025
+                         : (pow(10.0, clamp(3.89616 * x - 2.27752, -10.0, 10.0)) - 0.0108) / 0.9892;
+    }
+    if (g == 13) { // DJI D-Log M (measured fit to official DJI D-Log M LUTs)
+        return x <= 0.09 ? max(0.0, (x - 0.051945) * 0.144279)
+                         : pow(10.0, clamp((x - 0.652) / 0.35, -10.0, 10.0)) - 0.0193;
+    }
+    if (g == 14) { // Sony S-Log2 (official Sony whitepaper)
+        float cut = 0.030001222851889303;
+        return x >= cut ? (pow(10.0, clamp((x - 0.646596) / 0.432699, -10.0, 10.0)) - 0.037584) * (155.0 / 219.0)
+                        : (x - cut) / 3.53881278538813 * (155.0 / 219.0);
+    }
+    if (g == 15) { // Canon Log (official Canon whitepaper)
+        float cut = 0.1251221899;
+        return x >= cut ? (pow(10.0, clamp((x - cut) / 0.529136, -10.0, 10.0)) - 1.0) / 10.1596
+                        : -(pow(10.0, clamp((cut - x) / 0.529136, -10.0, 10.0)) - 1.0) / 10.1596;
+    }
+    if (g == 16) { // Panasonic V-Log (official Panasonic whitepaper)
+        return x < 0.181 ? (x - 0.125) / 5.6
+                         : pow(10.0, clamp((x - 0.598206) / 0.241514, -10.0, 10.0)) - 0.00873;
+    }
+    return cstPow(x, 2.4);
+}
+
+vec3 cstDecodeGamma(vec3 c, int g) {
+    return vec3(cstDecodeScalar(c.r, g), cstDecodeScalar(c.g, g), cstDecodeScalar(c.b, g));
+}
+
+float cstEncodeScalar(float x, int g) {
+    if (g == 0) { // Gamma 2.4
+        return cstPow(x, 1.0 / 2.4);
+    }
+    if (g == 1) { // Gamma 2.2
+        return cstPow(x, 1.0 / 2.2);
+    }
+    if (g == 2) { // Rec.709
+        float v = max(x, 0.0);
+        return v < 0.018 ? 4.5 * v : 1.099 * cstPow(v, 0.45) - 0.099;
+    }
+    if (g == 3) { // sRGB
+        float v = max(x, 0.0);
+        return v <= 0.0031308 ? 12.92 * v : 1.055 * cstPow(v, 1.0 / 2.4) - 0.055;
+    }
+    if (g == 4) { // PQ (SMPTE ST 2084), reference white 1.0 = 203 nits (ITU-R BT.2408)
+        float L = clamp(x * (203.0 / 10000.0), 0.0, 1.0);
+        float m1 = 2610.0 / 16384.0;
+        float m2 = 2523.0 / 4096.0 * 128.0;
+        float c1 = 3424.0 / 4096.0;
+        float c2 = 2413.0 / 4096.0 * 32.0;
+        float c3 = 2392.0 / 4096.0 * 32.0;
+        float Lm = cstPow(L, m1);
+        return cstPow((c1 + c2 * Lm) / (1.0 + c3 * Lm), m2);
+    }
+    if (g == 5) { // HLG (ITU-R BT.2100 OETF), diffuse white 1.0 -> 0.75 code value
+        float E = clamp(x * 0.2649626, 0.0, 1.0);
+        return E <= (1.0 / 12.0) ? sqrt(3.0 * E)
+                                 : 0.17883277 * log(max(12.0 * E - 0.28466892, 1e-6)) + 0.55991073;
+    }
+    return cstPow(x, 1.0 / 2.4);
+}
+
+vec3 cstEncodeGamma(vec3 c, int g) {
+    return vec3(cstEncodeScalar(c.r, g), cstEncodeScalar(c.g, g), cstEncodeScalar(c.b, g));
+}
+
+// Extended sRGB transfer preserving >1.0 HDR values for working-space grading.
+vec3 cstLinToSrgbExt(vec3 c) {
+    return vec3(
+        c.r <= 0.0031308 ? c.r * 12.92 : 1.055 * cstPow(c.r, 1.0 / 2.4) - 0.055,
+        c.g <= 0.0031308 ? c.g * 12.92 : 1.055 * cstPow(c.g, 1.0 / 2.4) - 0.055,
+        c.b <= 0.0031308 ? c.b * 12.92 : 1.055 * cstPow(c.b, 1.0 / 2.4) - 0.055
+    );
+}
+
+vec3 cstSrgbToLinExt(vec3 c) {
+    return vec3(
+        c.r <= 0.04045 ? c.r / 12.92 : cstPow((c.r + 0.055) / 1.055, 2.4),
+        c.g <= 0.04045 ? c.g / 12.92 : cstPow((c.g + 0.055) / 1.055, 2.4),
+        c.b <= 0.04045 ? c.b / 12.92 : cstPow((c.b + 0.055) / 1.055, 2.4)
+    );
+}
+
+float cstHableCurve(float x) {
+    const float A = 0.15;
+    const float B = 0.50;
+    const float C = 0.10;
+    const float D = 0.20;
+    const float E = 0.02;
+    const float F = 0.30;
+    return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F;
+}
+
+vec3 cstApplyToneMap(vec3 lin, int method, float peak) {
+    if (method == 4) return lin; // None
+    float lum = dot(lin, vec3(0.2126390, 0.7151687, 0.0721923));
+    if (lum <= 1e-6) return vec3(0.0);
+    float yOut = lum;
+    if (method == 0) {
+        // DaVinci-style smooth C1 luminance shoulder keeping shadows & mid-grey faithful.
+        float y = lum / peak;
+        const float knee = 0.65;
+        if (y > knee) {
+            float d = 1.0 - knee;
+            float e = y - knee;
+            y = knee + d * e / (e + d);
+        }
+        yOut = y * peak;
+    } else if (method == 1) {
+        // Extended Reinhard luminance roll-off.
+        float w = 4.0 * peak;
+        float r = lum * (1.0 + lum / (w * w)) / (1.0 + lum / peak);
+        yOut = clamp(r, 0.0, peak);
+    } else if (method == 2) {
+        // Hable (Uncharted 2) filmic luminance curve.
+        float wNorm = max(cstHableCurve(11.2), 1e-5);
+        yOut = clamp(peak * cstHableCurve(2.0 * lum / peak) / wNorm, 0.0, peak);
+    } else if (method == 3) {
+        // Simple rational compression.
+        yOut = lum / (1.0 + lum / peak);
+    }
+    return lin * (yOut / lum);
+}
+
+vec3 cstApplyGamutMap(vec3 rgb, int mode, int outSpace, float peak) {
+    if (mode == 0) { // None
+        return clamp(rgb, 0.0, peak);
+    }
+    vec3 lw = cstLumaWeights(outSpace);
+    float luma = dot(rgb, lw);
+    if (luma <= 0.0) return vec3(0.0);
+    if (luma >= peak) return vec3(peak);
+    float minC = min(rgb.r, min(rgb.g, rgb.b));
+    float maxC = max(rgb.r, max(rgb.g, rgb.b));
+    if (mode == 1) {
+        // Saturation Compression: smooth C1 knee starting at 80% chroma toward boundary.
+        float bLow = (minC < luma) ? ((luma - minC) / max(luma, 1e-5)) : 0.0;
+        float bHigh = (maxC > luma) ? ((maxC - luma) / max(peak - luma, 1e-5)) : 0.0;
+        float ext = max(bLow, bHigh);
+        const float t0 = 0.80;
+        if (ext <= t0) return clamp(rgb, 0.0, peak);
+        float span = 1.0 - t0;
+        float excess = ext - t0;
+        float compressed = t0 + span * excess / (excess + span);
+        float scale = compressed / max(ext, 1e-5);
+        return clamp(luma + (rgb - luma) * scale, 0.0, peak);
+    }
+    // mode == 2: Luminance-Preserving gamut projection along constant luma vector.
+    float aLow = (minC < 0.0) ? (luma / (luma - minC)) : 1.0;
+    float aHigh = (maxC > peak) ? ((peak - luma) / (maxC - luma)) : 1.0;
+    float a = min(aLow, aHigh);
+    return clamp(luma + (rgb - luma) * a, 0.0, peak);
+}
+
 void main() {
     vec4 src = texture(u_currentTexture, v_texCoord);
     float a = max(src.a, 1e-5);
     vec3 c = src.rgb / a;
     vec3 original = c;
 
-    vec3 lin = srgbToLinear(c);
+    bool useCst = (cstEnabled > 0.5) && (cstBypass < 0.5);
+    int inSpace = int(floor(cstInputSpace + 0.5));
+    int inGamma = int(floor(cstInputGamma + 0.5));
+    int outSpace = int(floor(cstOutputSpace + 0.5));
+    int outGamma = int(floor(cstOutputGamma + 0.5));
+    int toneMap = int(floor(cstToneMap + 0.5));
+    int gamutMap = int(floor(cstGamutMap + 0.5));
+
+    vec3 lin;
+    if (useCst) {
+        // 1. Decode input transfer function -> scene/display linear.
+        vec3 inLin = cstDecodeGamma(c, inGamma);
+        // 2. Convert input primaries -> CIE XYZ (D65) -> Rec.709 linear working space (unclamped).
+        vec3 xyz = cstToXyz(inSpace) * inLin;
+        lin = cstFromXyz(0) * xyz;
+    } else {
+        lin = srgbToLinear(c);
+    }
+
+    // 3. Linear exposure and Planckian white balance.
     lin *= exp2(exposure);
 
     // Linear in mireds around 6500 K: about 4200 K at +1 and 14500 K at -1.
@@ -199,7 +488,9 @@ void main() {
     vec3 tintV = vec3(1.0, exp2(-0.5 * tint), 1.0);
     tintV /= Y(tintV);
     lin *= wb * tintV;
-    c = linearToSrgb(max(lin, 0.0));
+
+    // 4. Existing grade stack (extended sRGB keeps >1.0 HDR highlights alive in CST mode).
+    c = useCst ? cstLinToSrgbExt(lin) : linearToSrgb(max(lin, 0.0));
 
     float k = exp2(contrast);
     c = vec3(contrastCurve(c.r, k), contrastCurve(c.g, k), contrastCurve(c.b, k));
@@ -221,11 +512,23 @@ void main() {
     vec3 G = 0.5 * (off(gamma) + vec3(gammaLuma));
     c = pow(max(c * (1.0 + Gm - L) + L, 1e-6), exp2(-G));
 
-    if (curveMaster_identity < 0.5)
-        c = vec3(cv(curveMaster, c.r), cv(curveMaster, c.g), cv(curveMaster, c.b));
-    if (curveR_identity < 0.5) c.r = cv(curveR, c.r);
-    if (curveG_identity < 0.5) c.g = cv(curveG, c.g);
-    if (curveB_identity < 0.5) c.b = cv(curveB, c.b);
+    if (useCst) {
+        vec3 base = clamp(c, 0.0, 1.0);
+        vec3 excess = c - base;
+        vec3 graded = base;
+        if (curveMaster_identity < 0.5)
+            graded = vec3(cv(curveMaster, graded.r), cv(curveMaster, graded.g), cv(curveMaster, graded.b));
+        if (curveR_identity < 0.5) graded.r = cv(curveR, graded.r);
+        if (curveG_identity < 0.5) graded.g = cv(curveG, graded.g);
+        if (curveB_identity < 0.5) graded.b = cv(curveB, graded.b);
+        c = graded + excess;
+    } else {
+        if (curveMaster_identity < 0.5)
+            c = vec3(cv(curveMaster, c.r), cv(curveMaster, c.g), cv(curveMaster, c.b));
+        if (curveR_identity < 0.5) c.r = cv(curveR, c.r);
+        if (curveG_identity < 0.5) c.g = cv(curveG, c.g);
+        if (curveB_identity < 0.5) c.b = cv(curveB, c.b);
+    }
 
     c = hueGrade(c);
 
@@ -233,15 +536,36 @@ void main() {
     float s = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
     c = yy + (c - yy) * saturation * (1.0 + vibrance * (1.0 - s));
 
-    // Over white: keep luma and give up chroma, so a warmed white clips to white, not yellow.
-    yy = Y(c);
-    float mx = max(c.r, max(c.g, c.b));
-    if (mx > 1.0)
-        c = yy >= 1.0 ? vec3(1.0) : yy + (c - yy) * ((1.0 - yy) / (mx - yy));
-    c = clamp(c, 0.0, 1.0);
+    if (useCst) {
+        // Apply look LUT on [0,1] base while preserving HDR highlight delta.
+        if (look_identity < 0.5) {
+            vec3 lutBase = clamp(c, 0.0, 1.0);
+            vec3 lutOut = mix(lutBase, lutSample(look, lutBase), lookAmount);
+            c = c + (lutOut - lutBase);
+        }
+        // 5. Return to linear working space, apply Tone Mapping relative to output peak.
+        float peak = 1.0;
+        if (outGamma == 4)      peak = clamp(cstMaxNits / 203.0, 1.0, 49.2610837);
+        else if (outGamma == 5) peak = clamp(cstMaxNits / 203.0, 1.0, 3.7741181);
+        vec3 workLin = cstSrgbToLinExt(c);
+        workLin = cstApplyToneMap(workLin, toneMap, peak);
+        // 6. Convert working Rec.709 -> CIE XYZ (D65) -> Output Color Space.
+        vec3 outLin = cstFromXyz(outSpace) * (cstToXyz(0) * workLin);
+        // 7. Gamut Mapping in output linear space (avoids hard clipping & preserves skin tones).
+        outLin = cstApplyGamutMap(outLin, gamutMap, outSpace, peak);
+        // 8. Encode Output Gamma.
+        c = clamp(cstEncodeGamma(outLin, outGamma), 0.0, 1.0);
+    } else {
+        // Over white: keep luma and give up chroma, so a warmed white clips to white, not yellow.
+        yy = Y(c);
+        float mx = max(c.r, max(c.g, c.b));
+        if (mx > 1.0)
+            c = yy >= 1.0 ? vec3(1.0) : yy + (c - yy) * ((1.0 - yy) / (mx - yy));
+        c = clamp(c, 0.0, 1.0);
 
-    if (look_identity < 0.5)
-        c = mix(c, lutSample(look, c), lookAmount);
+        if (look_identity < 0.5)
+            c = mix(c, lutSample(look, c), lookAmount);
+    }
 
     if (qualifierEnabled > 0.5) {
         float m = qualifierMatte(original);

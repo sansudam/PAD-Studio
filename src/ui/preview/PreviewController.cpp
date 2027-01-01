@@ -219,6 +219,8 @@ PreviewController::PreviewController(AppController &app, QObject *parent)
 {
     QSettings settings;
     m_guidesEnabled = settings.value(QStringLiteral("preview/guidesEnabled"), false).toBool();
+    m_transformOverlayVisible =
+        settings.value(QStringLiteral("preview/transformOverlayVisible"), true).toBool();
     m_gizmoTool = settings.value(QStringLiteral("preview/gizmoTool"), m_gizmoTool).toString();
     m_gizmoOrientation =
         settings.value(QStringLiteral("preview/gizmoOrientation"), m_gizmoOrientation).toString();
@@ -402,6 +404,16 @@ void PreviewController::updateHandlesVisible()
         return;
     m_handlesVisible = visible;
     emit handlesVisibleChanged();
+}
+
+void PreviewController::setTransformOverlayVisible(bool visible)
+{
+    if (m_transformOverlayVisible == visible)
+        return;
+    m_transformOverlayVisible = visible;
+    QSettings settings;
+    settings.setValue(QStringLiteral("preview/transformOverlayVisible"), m_transformOverlayVisible);
+    emit transformOverlayVisibleChanged();
 }
 
 void PreviewController::setGuidesEnabled(bool enabled)

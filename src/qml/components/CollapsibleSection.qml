@@ -22,6 +22,8 @@ Item {
     property bool showSwitch: false
     property bool switchChecked: false
     property string switchTooltip: ""
+    property bool compact: false
+    property color accentColor: "transparent"
 
     signal switchToggled(bool checked)
 
@@ -40,7 +42,7 @@ Item {
         spacing: 0
 
         CollapsibleSectionRule {
-            shown: root.showSeparator && root.showHeader
+            shown: false
         }
 
         CollapsibleSectionHeader {
@@ -53,6 +55,8 @@ Item {
             switchChecked: root.switchChecked
             switchTooltip: root.switchTooltip
             showSeparator: root.showSeparator
+            compact: root.compact
+            accentColor: root.accentColor
             onExpandToggled: root.expanded = !root.expanded
             onSwitchToggled: function(checked) { root.switchToggled(checked) }
         }
@@ -60,10 +64,10 @@ Item {
         Column {
             id: body
             width: parent.width
-            spacing: Theme.spacingMd
+            spacing: root.compact ? 4 : Theme.spacingMd
             visible: root.contentVisible
-            topPadding: visible ? Theme.spacingSm : 0
-            bottomPadding: visible ? Theme.spacingSm : 0
+            topPadding: visible ? (root.compact ? 3 : Theme.spacingSm) : 0
+            bottomPadding: visible ? (root.compact ? 5 : Theme.spacingSm) : 0
         }
     }
 }

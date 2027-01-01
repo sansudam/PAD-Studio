@@ -983,7 +983,7 @@ PanelFrame {
         active: root.importing && assetDropArea.enabled
     }
 
-    Row {
+    Column {
         anchors.fill: parent
         anchors.margins: root.sheetMode ? 0 : Theme.c.assetsPanel.borderWidth
         spacing: 0
@@ -991,8 +991,9 @@ PanelFrame {
         AssetsPanelTabRail {
             id: tabRail
             sheetMode: root.railHidden
-            railWidth: root.railWidth
-            cellWidth: root.railCell
+            horizontal: true
+            width: parent.width
+            railHeight: Theme.touchInput ? 42 : 36
             activeTab: root.activeTab
             tabCount: tabsModel.count
             tabLabels: root.tabLabels
@@ -1003,37 +1004,16 @@ PanelFrame {
         }
 
         Rectangle {
-            width: root.railHidden ? 0 : Theme.c.assetsPanel.borderWidth
-            height: parent.height
+            width: parent.width
+            height: root.railHidden ? 0 : Theme.c.assetsPanel.borderWidth
             visible: !root.railHidden
             color: Theme.c.assetsPanel.railBorder
-
-            MouseArea {
-                anchors.fill: parent
-                anchors.leftMargin: -Theme.spacingXs
-                anchors.rightMargin: -Theme.spacingXs
-                cursorShape: Qt.SplitHCursor
-                preventStealing: true
-                onPositionChanged: (mouse) => {
-                    if (!pressed)
-                        return
-                    root.railDragWidth = Math.max(root.railCell,
-                        Math.min(root.maxRailWidth, mapToItem(tabRail, mouse.x, 0).x))
-                }
-                onReleased: {
-                    if (root.railDragWidth < 0)
-                        return
-                    root.railUnits = root.railDragWidth / Theme.tabRailWidth
-                    root.railDragWidth = -1
-                    LayoutMemory.setLayoutNumber("assets/railUnits", root.railUnits)
-                }
-            }
         }
 
         Column {
             id: assetsContent
-            width: parent.width - (root.railHidden ? 0 : (tabRail.width + Theme.c.assetsPanel.borderWidth))
-            height: parent.height
+            width: parent.width
+            height: parent.height - (root.railHidden ? 0 : (tabRail.height + Theme.c.assetsPanel.borderWidth))
 
             AssetsPanelHeader {
                 id: assetsHeader
@@ -1131,7 +1111,7 @@ PanelFrame {
                 id: emojiPicker
                 // Hangs off the stickers search bar's + at the panel's right edge, and slides back
                 // rather than running off-window when the panel is dragged narrow.
-                x: Math.max(root.railHidden ? 0 : -tabRail.width, assetsContent.width - width - Theme.pagePadding)
+                x: Math.max(0, assetsContent.width - width - Theme.pagePadding)
                 y: assetsHeader.height + Theme.pagePadding + Theme.controlHeight + 4
                 onExtrasRequested: ShellBridge.main.openAddonManager("stickers")
                 onAdded: root.addCompleted()

@@ -64,6 +64,10 @@ Rectangle {
         acceptedButtons: Qt.RightButton
         onTapped: root.contextRequested()
     }
+    TapHandler {
+        acceptedDevices: PointerDevice.TouchScreen
+        onLongPressed: root.contextRequested()
+    }
 
     Row {
         id: rowLine

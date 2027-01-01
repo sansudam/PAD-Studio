@@ -5,6 +5,7 @@ import Drift
 // page last shown otherwise.
 Item {
     id: downloadsButton
+    property bool compact: false
     // The app update also lands in the Downloads tab, so the button shows while
     // one is running even without the marketplace.
     readonly property int activeCount: Downloads.activeCount
@@ -20,7 +21,7 @@ Item {
         anchors.fill: parent
         glyph: Theme.icons.store
         variant: "ghost"
-        text: qsTr("Marketplace")
+        text: downloadsButton.compact ? "" : qsTr("Marketplace")
         active: downloadsButton.activeCount > 0
         tooltip: downloadsButton.activeCount > 0
                  ? qsTr("Marketplace — %n download(s) running", "", downloadsButton.activeCount)

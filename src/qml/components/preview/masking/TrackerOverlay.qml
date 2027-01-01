@@ -143,8 +143,16 @@ ManipOverlay {
             Toasts.info(qsTr("Trackers need a video clip"))
     }
 
+    // A stylus can arrive as a synthesized mouse event on Android; keep pointer precision for it.
+    PointHandler {
+        id: penHandler
+        target: null
+        acceptedDevices: PointerDevice.Stylus | PointerDevice.Airbrush
+    }
+
     function deviceOf(mouse) {
-        return mouse.source !== Qt.MouseEventNotSynthesized ? DragSession.Touch : DragSession.Mouse
+        return (!penHandler.active && mouse.source !== Qt.MouseEventNotSynthesized)
+               ? DragSession.Touch : DragSession.Mouse
     }
 
     function undoTextFor(kind) {

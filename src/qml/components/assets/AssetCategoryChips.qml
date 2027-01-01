@@ -107,7 +107,7 @@ Item {
                 visible: !!root._fixed[root.recentId]
                 anchors.verticalCenter: parent.verticalCenter
                 text: visible ? root._fixed[root.recentId].label : ""
-                variant: "outline"
+                neonColor: "#38BDF8"
                 selected: root.activeCategory === root.recentId
                 onClicked: root.categoryActivated(root.recentId)
             }
@@ -116,7 +116,7 @@ Item {
                 visible: !!root._fixed[root.mineId]
                 anchors.verticalCenter: parent.verticalCenter
                 text: visible ? root._fixed[root.mineId].label : ""
-                variant: "outline"
+                neonColor: "#F5B942"
                 selected: root.activeCategory === root.mineId
                 onClicked: root.categoryActivated(root.mineId)
             }
@@ -148,8 +148,7 @@ Item {
                         required property int index
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData.label
-                        variant: "secondary"
-                        accentColor: Theme.categoryColor(index)
+                        neonColor: ["#34D399", "#C084FC", "#F472B6", "#60A5FA", "#FB923C", "#22D3EE", "#A3E635", "#2DD4BF", "#FBBF24", "#818CF8"][index % 10]
                         selected: root.activeCategory === modelData.id
                         onClicked: root.categoryActivated(modelData.id)
                     }

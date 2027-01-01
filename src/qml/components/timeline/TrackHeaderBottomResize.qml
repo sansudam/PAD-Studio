@@ -39,8 +39,9 @@ HandleKnob {
     height: 14
     mouseHitSize: width
     mouseHitHeight: height
-    touchHitSize: 0
-    touchHitHeight: 0
+    touchHitSize: width
+    touchHitHeight: 16
+    forcePreventStealing: true
     shape: "none"
     space: null
     cursor: Qt.SizeVerCursor

@@ -148,11 +148,20 @@ QString projectPathKey(const QString &id);
 // don't share a folder.
 QString bundleMediaKey(const QString &id, const QString &bundlePath);
 
-// A nested timeline played by Composite clips. Canvas size, fps and sample rate are the project's.
+// A timeline played by Composite clips or as a linked aspect-ratio variant of Master ("").
+// width/height of 0 inherit the project's Master dimensions.
 struct Sequence
 {
     QString id;
     TrackList tracks;
+    int width = 0;
+    int height = 0;
+    bool linkedToMaster = false;
+    QStringList syncedMasterClipIds;
+    QStringList localFramingClipIds;
+    QStringList locallyModifiedClipIds;
+    QStringList localAddedClipIds;
+    QStringList localDeletedClipIds;
 };
 
 struct LegacyCarry;
@@ -230,8 +239,20 @@ public:
 
     int width() const { return m_width; }
     int height() const { return m_height; }
+    int masterWidth() const { return m_activeSequenceId.isEmpty() ? m_width : (m_rootWidth > 0 ? m_rootWidth : m_width); }
+    int masterHeight() const { return m_activeSequenceId.isEmpty() ? m_height : (m_rootHeight > 0 ? m_rootHeight : m_height); }
     int sampleRate() const { return m_sampleRate; }
-    void setResolution(int width, int height) { m_width = width; m_height = height; }
+    void setResolution(int width, int height)
+    {
+        m_width = qMax(1, width);
+        m_height = qMax(1, height);
+        if (!m_activeSequenceId.isEmpty()) {
+            if (Sequence *seq = sequence(m_activeSequenceId)) {
+                seq->width = m_width;
+                seq->height = m_height;
+            }
+        }
+    }
     void setSampleRate(int rate) { m_sampleRate = rate; }
 
     // The tracks of the timeline open for editing: the main timeline, or the composite sequence
@@ -250,6 +271,14 @@ public:
     const QList<Track> &rootTracks() const { return sequenceTracks({}); }
     TimeUs sequenceDurationUs(const QString &id) const;
     QStringList sequenceIds() const { return m_sequences.keys(); }
+    Sequence *sequence(const QString &id);
+    const Sequence *sequence(const QString &id) const;
+    int sequenceWidth(const QString &id) const;
+    int sequenceHeight(const QString &id) const;
+    int activeWidth() const { return sequenceWidth(m_activeSequenceId); }
+    int activeHeight() const { return sequenceHeight(m_activeSequenceId); }
+    void setSequenceResolution(const QString &id, int width, int height);
+    void setSequenceLinked(const QString &id, bool linked);
     // A copy with `id` active, for rendering that timeline through code that reads tracks().
     Project sequenceView(const QString &id) const;
     // sequenceView for an export: tracks marked excludeFromExport, in every timeline, are hidden
@@ -407,6 +436,8 @@ private:
     int m_fps = 30;
     int m_width = 1920;
     int m_height = 1080;
+    int m_rootWidth = 0;
+    int m_rootHeight = 0;
     int m_sampleRate = 48000;
     TrackList m_tracks;
     // Main timeline's tracks while a composite is active; stale otherwise (m_tracks holds them).

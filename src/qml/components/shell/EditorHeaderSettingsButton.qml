@@ -4,6 +4,7 @@ import QtQuick.Window
 
 Item {
     id: settingsButton
+    property bool compact: false
     implicitWidth: settingsBtn.implicitWidth
     implicitHeight: settingsBtn.implicitHeight
     width: implicitWidth
@@ -15,7 +16,7 @@ Item {
         anchors.fill: parent
         glyph: Theme.icons.settings
         variant: "ghost"
-        text: qsTr("Settings")
+        text: settingsButton.compact ? "" : qsTr("Settings")
         tooltip: qsTr("Settings")
         tooltipBody: qsTr("Preferences, appearance, shortcuts and workspaces")
         tooltipActionId: "openSettings"

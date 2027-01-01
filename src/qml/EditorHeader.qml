@@ -370,21 +370,24 @@ Item {
 
     EditorHeaderHairline { }
 
+    readonly property bool compactHeader: Qt.platform.os === "android" || root.width < 1380
+
     // The three groups used to be independently anchored, so at narrow widths
     // they overlapped instead of compressing. A RowLayout arbitrates the space.
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Theme.pagePadding
-        anchors.rightMargin: Theme.pagePadding
+        anchors.leftMargin: root.compactHeader ? Theme.spacingMd : Theme.pagePadding
+        anchors.rightMargin: root.compactHeader ? Theme.spacingMd : Theme.pagePadding
         anchors.verticalCenterOffset: 1
-        spacing: Theme.spacingLg
+        spacing: root.compactHeader ? Theme.spacingSm : Theme.spacingLg
 
         // --- Left: project switcher + save ------------------------------------
         Row {
             Layout.alignment: Qt.AlignVCenter
-            spacing: Theme.spacingLg
+            spacing: root.compactHeader ? Theme.spacingSm : Theme.spacingLg
 
             EditorHeaderProjectsButton {
+                compact: root.compactHeader
                 projectName: root.projectName
                 onOpenFileRequested: root.openProject()
                 onNewProjectRequested: root.requestNewProject()
@@ -407,7 +410,7 @@ Item {
             IconButton {
                 glyph: Theme.icons.save
                 variant: "ghost"
-                text: qsTr("Save")
+                text: root.compactHeader ? "" : qsTr("Save")
                 tooltip: {
                     Reactive.dependsOn(EditorState.keymap.chords)
                     const keys = EditorState.shortcutFor("save")
@@ -419,6 +422,7 @@ Item {
             }
 
             EditorHeaderVideoButton {
+                compact: root.compactHeader
                 dialogShown: videoSizeDialogLoader.shown || bakesDialogLoader.shown
                 onBakesRequested: bakesDialogLoader.ensure().openDialog()
                 onLayoutRequested: videoSizeDialogLoader.ensure().openDialog()
@@ -437,9 +441,11 @@ Item {
 
         EditorHeaderSearchField {
             id: searchField
+            visible: root.width >= 760
             Layout.alignment: Qt.AlignVCenter
             Layout.fillWidth: true
-            Layout.minimumWidth: 260
+            Layout.minimumWidth: 96
+            Layout.preferredWidth: root.compactHeader ? 200 : 260
             Layout.maximumWidth: 520
             onExportRequested: root.exportVideo()
             onDownloadsRequested: root.downloadsRequested()
@@ -455,20 +461,31 @@ Item {
             Layout.minimumWidth: 0
         }
 
-        // --- Right: appearance | extras | agent | infrequent | export ------
+        // --- Right: appearance | extras | agent | inspector | fullscreen | export ------
         Row {
             Layout.alignment: Qt.AlignVCenter
-            spacing: Theme.spacingSm
+            spacing: root.compactHeader ? Theme.spacingXs : Theme.spacingSm
 
-            EditorHeaderDownloadsButton { }
+            EditorHeaderDownloadsButton {
+                compact: root.compactHeader
+            }
 
-            EditorHeaderSettingsButton { }
+            EditorHeaderSettingsButton {
+                compact: root.compactHeader
+            }
 
-            EditorHeaderHelpButton { }
+            EditorHeaderHelpButton {
+                compact: root.compactHeader
+                visible: root.width >= 900
+            }
 
-            EditorHeaderSeparator {}
+            EditorHeaderSeparator {
+                visible: root.width >= 900
+            }
 
-            EditorHeaderExtrasButton { }
+            EditorHeaderExtrasButton {
+                compact: root.compactHeader
+            }
 
             EditorHeaderNotificationsButton { }
 
@@ -477,13 +494,44 @@ Item {
             IconButton {
                 glyph: Theme.icons.bot
                 variant: "ghost"
-                text: qsTr("Agent")
+                text: root.compactHeader ? "" : qsTr("Agent")
+                visible: root.width >= 820
                 active: EditorState.mcp.running
                 tooltip: EditorState.mcp.running
                          ? qsTr("Agent access is on")
                          : qsTr("Agent access")
                 anchors.verticalCenter: parent.verticalCenter
                 onClicked: agentAccessDialog.openDialog()
+            }
+
+            EditorHeaderSeparator {
+                visible: root.width >= 820
+            }
+
+            IconButton {
+                glyph: Theme.icons.sliders
+                variant: "ghost"
+                text: root.compactHeader ? "" : qsTr("Inspector")
+                active: EditorState.preferences.inspectorVisible
+                tooltip: EditorState.preferences.inspectorVisible
+                         ? qsTr("Hide Inspector")
+                         : qsTr("Show Inspector")
+                anchors.verticalCenter: parent.verticalCenter
+                onClicked: EditorState.preferences.inspectorVisible = !EditorState.preferences.inspectorVisible
+            }
+
+            IconButton {
+                glyph: EditorState.preferences.immersiveFullscreen
+                       ? Theme.icons.minimize : Theme.icons.maximize
+                variant: "ghost"
+                text: root.compactHeader ? "" : qsTr("Fullscreen")
+                visible: Qt.platform.os === "android"
+                active: EditorState.preferences.immersiveFullscreen
+                tooltip: EditorState.preferences.immersiveFullscreen
+                         ? qsTr("Exit fullscreen mode")
+                         : qsTr("Enter fullscreen mode")
+                anchors.verticalCenter: parent.verticalCenter
+                onClicked: EditorState.preferences.immersiveFullscreen = !EditorState.preferences.immersiveFullscreen
             }
 
             EditorHeaderSeparator {}

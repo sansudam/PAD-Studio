@@ -287,6 +287,7 @@ struct glz::meta<drift::Track>
         "number", DRIFT_JSON_SKIP_IF(T, number, self.number <= 0),
         "pan", &T::pan,
         "parentTrackId", &T::parentTrackId,
+        "showAsRow", DRIFT_JSON_SKIP_IF(T, showAsRow, !self.showAsRow),
         "showChannelWaveforms", &T::showChannelWaveforms,
         "solo", &T::solo,
         "spanEndTrackId", DRIFT_JSON_SKIP_IF(T, spanEndTrackId, !self.isTransformLayer()),
@@ -303,7 +304,15 @@ struct glz::meta<drift::Sequence>
         "id", &T::id,
         "tracks",
         glz::custom<[](T &self, std::vector<drift::Track> &&in) { self.tracks = QList<drift::Track>(in.begin(), in.end()); },
-                    [](const T &self) { return std::vector<drift::Track>(self.tracks.begin(), self.tracks.end()); }>);
+                    [](const T &self) { return std::vector<drift::Track>(self.tracks.begin(), self.tracks.end()); }>,
+        "width", &T::width,
+        "height", &T::height,
+        "linkedToMaster", &T::linkedToMaster,
+        "syncedMasterClipIds", &T::syncedMasterClipIds,
+        "localFramingClipIds", &T::localFramingClipIds,
+        "locallyModifiedClipIds", &T::locallyModifiedClipIds,
+        "localAddedClipIds", &T::localAddedClipIds,
+        "localDeletedClipIds", &T::localDeletedClipIds);
 };
 
 // Format 31 replaced the top-left layout rect with a frame placed by its anchor, so the legacy

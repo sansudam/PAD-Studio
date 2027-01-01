@@ -337,6 +337,62 @@ void AppController::setTrackHeightScale(int trackIndex, double scale)
     notifyTracksChanged();
 }
 
+void AppController::resetTrackHeight(int trackIndex)
+{
+    setTrackHeightScale(trackIndex, 1.0);
+}
+
+void AppController::setAllTracksHeightScale(double scale)
+{
+    const qreal clamped = qBound(trackHeightScaleMin(), scale, trackHeightScaleMax());
+    bool changed = false;
+    for (drift::Track &track : m_project.tracks()) {
+        if (!track.isAdjustmentLane() && !qFuzzyCompare(track.heightScale, clamped)) {
+            track.heightScale = clamped;
+            changed = true;
+        }
+    }
+    if (changed)
+        notifyTracksChanged();
+}
+
+void AppController::duplicateTrack(int trackIndex)
+{
+    if (trackIndex < 0 || trackIndex >= m_project.tracks().size())
+        return;
+
+    const drift::Track &src = m_project.tracks().at(trackIndex);
+    if (src.isAdjustmentLane())
+        return;
+
+    const drift::Project before = m_project;
+    m_project.ensureTrackIds();
+    const QList<QPair<QString, int>> selection = captureSelectionByTrackId();
+    const QString transitionTrackId = trackIdAt(m_selectedTransitionTrack);
+
+    drift::Track copy = src;
+    copy.id.clear();
+    if (!copy.name.isEmpty())
+        copy.name = tr("%1 copy").arg(copy.name);
+    for (drift::Clip &clip : copy.clips) {
+        clip.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        clip.linkId.clear();
+        clip.sourceVideoClipId.clear();
+        clip.linkedClipId.clear();
+    }
+    copy.transitions.clear();
+
+    const int insertAt = qBound(0, trackIndex + 1, int(m_project.tracks().size()));
+    m_project.tracks().insert(insertAt, copy);
+    normalizeAdjustmentLanes(m_project);
+
+    restoreSelectionByTrackId(selection);
+    m_selectedTransitionTrack = m_project.trackIndexById(transitionTrackId);
+
+    pushProjectEdit(before, tr("Duplicate track"));
+    finishEdit(tr("Track duplicated"));
+}
+
 int AppController::trackRowHeight(int trackIndex, const TrackRowMetrics &metrics) const
 {
     const double baseVideo = metrics.video;
@@ -348,7 +404,7 @@ int AppController::trackRowHeight(int trackIndex, const TrackRowMetrics &metrics
     // A lane is drawn inside its parent's row, so it takes no row of its own. Returning 0 rather
     // than filtering lanes out of the model is what keeps the flat (trackIndex, clipIndex)
     // addressing the rest of the app is built on.
-    if (track.isAdjustmentLane())
+    if (track.isAdjustmentLane() && !track.showAsRow)
         return 0;
 
     double base = baseVideo;
@@ -382,7 +438,13 @@ int AppController::trackRowHeight(int trackIndex, const TrackRowMetrics &metrics
 
 QList<int> AppController::visibleAdjustmentLanes(int trackIndex) const
 {
-    return drift::adjustmentLaneIndexes(m_project, trackIndex);
+    QList<int> lanes = drift::adjustmentLaneIndexes(m_project, trackIndex);
+    lanes.erase(std::remove_if(lanes.begin(), lanes.end(), [this](int laneIdx) {
+                    return laneIdx >= 0 && laneIdx < m_project.tracks().size()
+                           && m_project.tracks().at(laneIdx).showAsRow;
+                }),
+                lanes.end());
+    return lanes;
 }
 
 int AppController::adjustmentLaneCount(int trackIndex) const
@@ -611,6 +673,76 @@ QList<int> AppController::removableEmptyTrackIndices() const
     if (!result.isEmpty() && result.size() == topLevelCount)
         result.removeFirst();
     return result;
+}
+
+namespace {
+
+// Returns the id of the bottom-most top-level Video track (Video 1 / Main Video Track).
+QString mainVideoTrackId(const QList<drift::Track> &tracks)
+{
+    for (int i = tracks.size() - 1; i >= 0; --i) {
+        const drift::Track &t = tracks.at(i);
+        if (!t.isAdjustmentLane() && t.type == drift::TrackType::Video && !t.id.isEmpty())
+            return t.id;
+    }
+    return {};
+}
+
+} // namespace
+
+void AppController::pruneEmptiedSecondaryTracks(const drift::Project &before,
+                                                const QSet<QString> &touchedTrackIds)
+{
+    if (touchedTrackIds.isEmpty())
+        return;
+
+    // Identify the Main Video Track (V1) from the pre-edit stack so it is never deleted.
+    const QString protectedMainVideoId = mainVideoTrackId(before.tracks());
+    const int recTrack = isRecordingAudio() ? recordingTrackIndex() : -1;
+    const QList<drift::Track> &tracks = m_project.tracks();
+
+    int topLevelCount = 0;
+    for (const drift::Track &t : tracks) {
+        if (!t.isAdjustmentLane())
+            ++topLevelCount;
+    }
+
+    QSet<QString> emptiedIds;
+    for (int i = 0; i < tracks.size(); ++i) {
+        const drift::Track &track = tracks.at(i);
+        if (track.isAdjustmentLane() || track.id.isEmpty() || track.locked || i == recTrack)
+            continue;
+        if (!touchedTrackIds.contains(track.id))
+            continue;
+        // Only auto-delete secondary video tracks (V2, V3, ...); never touch Main Video Track (V1),
+        // audio tracks, or unrelated overlay tracks.
+        if (track.type != drift::TrackType::Video || track.id == protectedMainVideoId)
+            continue;
+        if (topLevelCount - emptiedIds.size() <= 1)
+            break;
+
+        // Count remaining clips belonging to this track (plus any non-empty pinned adjustment lane).
+        int remainingClipCount = track.clips.size();
+        for (int j = 0; remainingClipCount == 0 && j < tracks.size(); ++j) {
+            const drift::Track &lane = tracks.at(j);
+            if (lane.isAdjustmentLane() && lane.parentTrackId == track.id)
+                remainingClipCount += lane.clips.size();
+        }
+        if (remainingClipCount == 0)
+            emptiedIds.insert(track.id);
+    }
+
+    if (emptiedIds.isEmpty())
+        return;
+
+    for (int t = m_project.tracks().size() - 1; t >= 0; --t) {
+        const drift::Track &track = m_project.tracks().at(t);
+        if (emptiedIds.contains(track.id)
+            || (track.isAdjustmentLane() && emptiedIds.contains(track.parentTrackId))) {
+            m_project.tracks().removeAt(t);
+        }
+    }
+    normalizeAdjustmentLanes(m_project);
 }
 
 bool AppController::hasEmptyTracks() const

@@ -27,6 +27,9 @@ struct StreamInfo {
     bool hasAlpha = false;
     // Bits per luma sample (8, 10, 12...), 0 when the pixel format is not known at probe time.
     int bitDepth = 0;
+    // FFmpeg color metadata names (empty when unspecified).
+    QString colorPrimaries;
+    QString colorTransfer;
 
     // Stream index in AVFormatContext
     int streamIndex = 0;

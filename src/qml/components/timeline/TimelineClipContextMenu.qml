@@ -248,6 +248,12 @@ ThemedContextMenu {
         }
     }
     ThemedMenuItem {
+        text: qsTr("Select")
+        icon.name: Theme.icons.mousePointer
+        visible: !owner.selected
+        onTriggered: EditorState.selectClip(owner.trackIndex, owner.clipIndex)
+    }
+    ThemedMenuItem {
         // Touch route into multi-clip selection; the panel owns the mode and
         // the desktop panel does not declare the property at all.
         text: qsTr("Select multiple")
@@ -255,6 +261,116 @@ ThemedContextMenu {
         visible: owner.panel.multiSelectActive === false
         onTriggered: owner.panel.multiSelectActive = true
     }
+    ThemedMenuItem {
+        text: qsTr("Copy")
+        shortcutId: "copy"
+        icon.name: Theme.icons.copy
+        onTriggered: {
+            if (!owner.selected)
+                EditorState.selectClip(owner.trackIndex, owner.clipIndex)
+            EditorState.copySelection()
+        }
+    }
+    ThemedMenuItem {
+        text: qsTr("Cut")
+        shortcutId: "cut"
+        icon.name: Theme.icons.scissors
+        onTriggered: {
+            if (!owner.selected)
+                EditorState.selectClip(owner.trackIndex, owner.clipIndex)
+            EditorState.cutSelection()
+        }
+    }
+    ThemedMenuItem {
+        text: qsTr("Paste")
+        shortcutId: "paste"
+        icon.name: Theme.icons.clipboardPaste
+        enabled: clipContextMenu.canPasteClips
+        onTriggered: EditorState.pasteAtPlayhead()
+    }
+    ThemedMenuItem {
+        text: qsTr("Duplicate")
+        shortcutId: "duplicate"
+        icon.name: Theme.icons.copyPlus
+        onTriggered: {
+            if (!owner.selected)
+                EditorState.selectClip(owner.trackIndex, owner.clipIndex)
+            EditorState.duplicateSelectedClip()
+        }
+    }
+    ThemedMenuItem {
+        text: qsTr("Copy attributes")
+        shortcutId: "copyEffects"
+        icon.name: Theme.icons.copyPlus
+        enabled: clipContextMenu.owner.hasAnyEffects
+        onTriggered: EditorState.copyClipEffectsToClipboard(clipContextMenu.owner.trackIndex, clipContextMenu.owner.clipIndex)
+    }
+    ThemedMenuItem {
+        text: qsTr("Paste attributes")
+        shortcutId: "pasteAttributes"
+        icon.name: Theme.icons.clipboardPaste
+        enabled: clipContextMenu.canPasteAttributes
+        onTriggered: EditorState.requestPasteAttributes()
+    }
+    ThemedMenuItem {
+        text: qsTr("Split clip")
+        shortcutId: "splitSelection"
+        icon.name: Theme.icons.scissors
+        enabled: EditorState.playheadSeconds > clipContextMenu.owner.start
+                 && EditorState.playheadSeconds < clipContextMenu.owner.start + clipContextMenu.owner.duration
+        onTriggered: EditorState.splitClipAt(clipContextMenu.owner.trackIndex, clipContextMenu.owner.clipIndex,
+                                             EditorState.playheadSeconds)
+    }
+    ThemedMenuSeparator { }
+    ThemedMenuItem {
+        text: qsTr("Extract audio")
+        icon.name: Theme.icons.audioLines
+        visible: owner.trackType === "video" && !owner.sequenceId
+        enabled: EditorState.canSeparateAudioClip(owner.trackIndex, owner.clipIndex)
+        palette.text: enabled ? "#22D3EE" : Theme.mutedForeground
+        onTriggered: {
+            const tIdx = owner.trackIndex
+            const cIdx = owner.clipIndex
+            if (!EditorState.canSeparateAudioClip(tIdx, cIdx)) {
+                Toasts.warning(qsTr("This clip has no embedded audio stream."))
+                return
+            }
+            Toasts.info(qsTr("Extracting audio…"))
+            EditorState.extractAudioFromClip(tIdx, cIdx)
+            Toasts.success(qsTr("Audio extracted to track below."))
+        }
+    }
+    ThemedMenuItem {
+        text: qsTr("Detach audio")
+        shortcutId: "separateAudio"
+        icon.name: Theme.icons.audioLines
+        visible: owner.trackType === "video"
+                 && EditorState.canSeparateAudioClip(owner.trackIndex, owner.clipIndex)
+        onTriggered: EditorState.separateAudioFromClip(owner.trackIndex, owner.clipIndex)
+    }
+    ThemedMenuItem {
+        text: qsTr("Restore original audio")
+        icon.name: Theme.icons.volumeHigh
+        visible: owner.trackType === "video"
+                 && EditorState.canRestoreEmbeddedAudio(owner.trackIndex, owner.clipIndex)
+        onTriggered: EditorState.restoreEmbeddedAudio(owner.trackIndex, owner.clipIndex)
+    }
+    ThemedMenuItem {
+        text: qsTr("Combine audio into video")
+        icon.name: Theme.icons.link
+        visible: owner.trackType === "video"
+                 && EditorState.canRecombineLinkedAudio(owner.trackIndex, owner.clipIndex)
+        onTriggered: EditorState.recombineLinkedAudio(owner.trackIndex, owner.clipIndex)
+    }
+    ThemedMenuItem {
+        text: qsTr("Detach all audio tracks")
+        icon.name: Theme.icons.audioLines
+        visible: owner.trackType === "video"
+                 && EditorState.canSeparateAudioClip(owner.trackIndex, owner.clipIndex)
+                 && EditorState.clipAudioStreamCount(owner.trackIndex, owner.clipIndex) > 1
+        onTriggered: EditorState.separateAllAudioTracks(owner.trackIndex, owner.clipIndex)
+    }
+    ThemedMenuSeparator { }
     ThemedMenuItem {
         text: qsTr("Speed and reverse…")
         icon.name: Theme.icons.gauge
@@ -273,11 +389,20 @@ ThemedContextMenu {
         visible: clipContextMenu.showFreeze
         onTriggered: EditorState.freezeFrameAtPlayhead()
     }
-    ThemedMenuSeparator { }
     ThemedMenuItem {
-        text: qsTr("Rename…")
+        text: qsTr("Rename clip…")
         icon.name: Theme.icons.pencil
         onTriggered: owner.panel.requestRenameClip(owner.trackIndex, owner.clipIndex)
+    }
+    ThemedMenuItem {
+        text: qsTr("Delete")
+        shortcutId: "delete"
+        icon.name: Theme.icons.trash
+        onTriggered: {
+            if (!owner.selected)
+                EditorState.selectClip(owner.trackIndex, owner.clipIndex)
+            EditorState.deleteSelectedClip()
+        }
     }
     ThemedMenuItem {
         text: qsTr("Save as title template…")
@@ -290,23 +415,6 @@ ThemedContextMenu {
         icon.name: Theme.icons.repeat
         visible: clipContextMenu.canReplaceMedia
         onTriggered: owner.panel.requestReplaceClip(owner.trackIndex, owner.clipIndex)
-    }
-    ThemedMenuItem {
-        text: qsTr("Detach audio")
-        shortcutId: "separateAudio"
-        icon.name: Theme.icons.audioLines
-        // CapCut: only offer extract when the clip still has embedded audio.
-        visible: owner.trackType === "video"
-                 && EditorState.canSeparateAudioClip(owner.trackIndex, owner.clipIndex)
-        onTriggered: EditorState.separateAudioFromClip(owner.trackIndex, owner.clipIndex)
-    }
-    ThemedMenuItem {
-        text: qsTr("Detach all audio tracks")
-        icon.name: Theme.icons.audioLines
-        visible: owner.trackType === "video"
-                 && EditorState.canSeparateAudioClip(owner.trackIndex, owner.clipIndex)
-                 && EditorState.clipAudioStreamCount(owner.trackIndex, owner.clipIndex) > 1
-        onTriggered: EditorState.separateAllAudioTracks(owner.trackIndex, owner.clipIndex)
     }
     ThemedMenuItem {
         text: qsTr("Unlink video and audio")

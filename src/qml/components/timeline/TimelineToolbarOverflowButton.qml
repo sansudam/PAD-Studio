@@ -8,6 +8,7 @@ TimelineToolbarToolButton {
     property var host
     signal customizeRequested()
 
+    neonColor: "#94A3B8"
     glyph: Theme.icons.ellipsis
     tooltip: qsTr("More edit actions")
     active: overflowMenu.opened

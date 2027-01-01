@@ -578,6 +578,13 @@ ManipOverlay {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         preventStealing: !pressedByTouch
 
+        // A stylus can arrive as a synthesized mouse event on Android; keep pointer precision for it.
+        PointHandler {
+            id: penHandler
+            target: null
+            acceptedDevices: PointerDevice.Stylus | PointerDevice.Airbrush
+        }
+
         property bool pressedByTouch: false
         property bool noneTaken: false
         property point lastPos: Qt.point(0, 0)
@@ -589,7 +596,7 @@ ManipOverlay {
 
         onPressed: (mouse) => {
             root.forceActiveFocus()
-            pressedByTouch = mouse.source !== Qt.MouseEventNotSynthesized
+            pressedByTouch = !penHandler.active && mouse.source !== Qt.MouseEventNotSynthesized
             noneTaken = false
             root.pointBarOpen = false
             lastPos = Qt.point(mouse.x, mouse.y)

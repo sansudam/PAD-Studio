@@ -84,6 +84,25 @@ MouseArea {
         }
     }
 
+    pressAndHoldInterval: 450
+
+    onPressAndHold: (mouse) => {
+        if (!leftPress || drawingRegion || moved)
+            return
+        if (Math.abs(mouse.x - pressX) >= Application.styleHints.startDragDistance)
+            return
+        if (mouse.source === Qt.MouseEventNotSynthesized)
+            return
+        panel.endPlayheadSeek()
+        panel.workAreaDragging = false
+        panel.snapGuideSeconds = -1
+        leftPress = false
+        drawingRegion = false
+        moved = false
+        Haptics.press()
+        regionMenu.popup()
+    }
+
     onPressed: (mouse) => {
         if (mouse.button === Qt.RightButton) {
             regionMenu.popup()
@@ -108,12 +127,14 @@ MouseArea {
     onPositionChanged: (mouse) => {
         if (!leftPress)
             return
+        if (Math.abs(mouse.x - pressX) >= Application.styleHints.startDragDistance)
+            moved = true
         pointerSceneX = mapToItem(null, mouse.x, 0).x
         noSnap = Manip.fromQtFlags(mouse.modifiers).noSnap
         trackPointer(mouse.x)
     }
     onReleased: (mouse) => {
-        if (mouse.button === Qt.LeftButton) {
+        if (leftPress && mouse.button === Qt.LeftButton) {
             if (drawingRegion) {
                 if (moved && panel.workAreaDragOut - panel.workAreaDragIn >= minSeconds) {
                     EditorState.setWorkArea(panel.workAreaDragIn, panel.workAreaDragOut)

@@ -21,6 +21,8 @@ Item {
     property real curvePower: 1
     property real _pointerValue: 0
     property real _fineValue: 0
+    property bool compact: false
+    property real compactLabelWidth: 74
 
     signal began()
     signal moved(real value)
@@ -60,24 +62,45 @@ Item {
     }
 
     implicitWidth: 200
-    implicitHeight: header.height + slider.height + Theme.spacingXs
+    implicitHeight: root.compact ? 28 : (header.height + slider.height + Theme.spacingXs)
+
+    readonly property color resolvedNeon: {
+        const palette = ["#F5B942", "#60A5FA", "#34D399", "#C084FC", "#F472B6",
+                         "#22D3EE", "#FB923C", "#A3E635", "#2DD4BF", "#F87171", "#818CF8"]
+        let h = 0
+        for (let i = 0; i < label.length; ++i)
+            h = (h * 31 + label.charCodeAt(i)) | 0
+        return palette[Math.abs(h) % palette.length]
+    }
+
+    Rectangle {
+        visible: root.compact
+        anchors.fill: parent
+        radius: Theme.radiusSm
+        color: Theme.panelAccent
+        border.width: 1
+        border.color: Qt.lighter(Theme.panelBorder, 1.25)
+    }
 
     Item {
         id: header
-        width: parent.width
-        height: Theme.controlHeightSm
+        x: root.compact ? 6 : 0
+        width: parent.width - (root.compact ? 12 : 0)
+        height: root.compact ? root.height : Theme.controlHeightSm
 
         Text {
             anchors.left: parent.left
-            anchors.right: keyMark.visible ? keyMark.left : field.left
+            anchors.right: root.compact ? undefined : (keyMark.visible ? keyMark.left : field.left)
             anchors.rightMargin: Theme.spacingSm
             anchors.verticalCenter: parent.verticalCenter
+            width: root.compact ? root.compactLabelWidth : implicitWidth
             elide: Text.ElideRight
             text: root.label
-            color: root.modified ? Theme.panelForeground : Theme.mutedForeground
+            color: root.modified ? Qt.lighter(root.resolvedNeon, 1.25)
+                                 : Qt.lighter(root.resolvedNeon, 1.1)
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeXs
-            font.weight: root.modified ? Font.Medium : Font.Normal
+            font.weight: root.modified ? Font.DemiBold : Font.Medium
 
             TapHandler {
                 onDoubleTapped: root.resetToDefault()
@@ -96,7 +119,7 @@ Item {
         KeyframeDiamond {
             id: keyMark
             anchors.right: field.left
-            anchors.rightMargin: Theme.spacingSm
+            anchors.rightMargin: root.compact ? 3 : Theme.spacingSm
             anchors.verticalCenter: parent.verticalCenter
             visible: root.animated
             animated: true
@@ -107,7 +130,13 @@ Item {
             id: field
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: 56
+            width: root.compact ? 46 : 56
+            implicitHeight: root.compact ? 20 : Theme.controlHeightSm
+            height: root.compact ? 20 : implicitHeight
+            topPadding: root.compact ? 0 : Theme.spacingXs
+            bottomPadding: root.compact ? 0 : Theme.spacingXs
+            leftPadding: root.compact ? 3 : Theme.spacingSm
+            rightPadding: root.compact ? 3 : Theme.spacingSm
             from: root.from
             to: root.to
             step: root.stepSize
@@ -123,8 +152,19 @@ Item {
 
     ThemedSlider {
         id: slider
-        y: header.height + Theme.spacingXs
-        width: parent.width
+        x: root.compact ? 6 + root.compactLabelWidth + 4 : 0
+        y: root.compact ? (root.height - height) / 2 : (header.height + Theme.spacingXs)
+        width: root.compact
+               ? Math.max(32, parent.width - x - field.width - (keyMark.visible ? keyMark.width + 3 : 0) - 12)
+               : parent.width
+        height: root.compact ? 24 : implicitHeight
+        containmentMask: root.compact ? gradeSliderHit : null
+        Item {
+            id: gradeSliderHit
+            anchors.fill: parent
+            anchors.topMargin: -Math.max(0, (32 - slider.height) / 2)
+            anchors.bottomMargin: anchors.topMargin
+        }
         label: root.label
         from: root.curved ? -1 : root.from
         to: root.curved ? 1 : root.to

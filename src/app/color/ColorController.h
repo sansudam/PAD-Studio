@@ -194,6 +194,8 @@ public:
     Q_INVOKABLE void resetGroups(const QStringList &groups);
     Q_INVOKABLE void resetHslBand(const QString &band, const QString &label);
     Q_INVOKABLE void resetAll();
+    Q_INVOKABLE void applyCstPreset(const QString &presetId);
+    Q_INVOKABLE QVariantMap suggestCstFromMetadata() const;
     Q_INVOKABLE void setLook(const QString &id);
     Q_INVOKABLE void importLooks(const QList<QUrl> &urls);
     // Imports one .cube without a message and returns the new look id.
@@ -260,4 +262,5 @@ private:
     QString m_editHostId;
     QString m_editCatalogId;
     int m_editEffectIndex = -1;
+    mutable QHash<QString, QVariantMap> m_cstMetaCache;
 };

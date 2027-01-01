@@ -1,10 +1,12 @@
 #include "app/editor/appcontroller/AppControllerInternal.h"
 #include "core/project/ProjectJson.h"
 #include <QCoreApplication>
+#include <numeric>
 #include "engine/packages/animations/AnimationCatalog.h"
 #include "engine/decode/probe/MediaProbe.h"
 #include "app/mcp/McpController.h"
 #include "app/bin/MediaBinController.h"
+#include "app/editor/ProjectFileController.h"
 
 #include "engine/compositor/layers/TransformLayer.h"
 #include "engine/encode/export/Exporter.h"
@@ -519,6 +521,187 @@ void AppController::separateAudioFromClip(int trackIndex, int clipIndex)
     }
     pushProjectEdit(before, tr("Audio separated"));
     finishEdit(tr("Audio separated"));
+}
+
+void AppController::extractAudioFromClip(int trackIndex, int clipIndex)
+{
+    if (!isValidClipIndex(trackIndex, clipIndex))
+        return;
+    if (!canSeparateAudioClip(trackIndex, clipIndex)) {
+        setLastMessage(tr("Cannot extract audio: this clip has no embedded audio stream"),
+                       QStringLiteral("warning"));
+        return;
+    }
+
+    const drift::Clip &srcVideo = m_project.tracks().at(trackIndex).clips.at(clipIndex);
+    const QString videoId = srcVideo.id;
+    const QString videoTrackId = m_project.tracks().at(trackIndex).id;
+    const drift::Project before = m_project;
+
+    drift::Clip &videoClip = m_project.tracks()[trackIndex].clips[clipIndex];
+    videoClip.suppressEmbeddedAudio = true;
+
+    // Independent unlinked audio-only clip referencing the exact same source file & audio stream
+    // (zero re-encoding, zero duplicate video file size, exact start/duration/trim sync).
+    drift::Clip audioClip = makeAudioCompanionFromVideo(videoClip, QString(), videoClip.audioStreamIndex);
+    audioClip.linkId.clear();
+    audioClip.sourceVideoClipId = videoId;
+    audioClip.name = videoClip.name;
+
+    const drift::TimeUs aStart = audioClip.timelineStart;
+    const drift::TimeUs aEnd = audioClip.timelineStart + audioClip.timelineDuration;
+
+    // Place directly below the original video track (skipping any adjustment lanes pinned to it).
+    int directBelow = trackIndex + 1;
+    while (directBelow < m_project.tracks().size()
+           && m_project.tracks().at(directBelow).isAdjustmentLane()
+           && m_project.tracks().at(directBelow).parentTrackId == videoTrackId) {
+        ++directBelow;
+    }
+
+    int targetAudioTrack = -1;
+    if (directBelow < m_project.tracks().size()) {
+        const drift::Track &below = m_project.tracks().at(directBelow);
+        if (below.type == drift::TrackType::Audio && !below.locked) {
+            bool overlaps = false;
+            for (const drift::Clip &existing : below.clips) {
+                if (existing.timelineStart < aEnd && existing.timelineEnd() > aStart) {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if (!overlaps)
+                targetAudioTrack = directBelow;
+        }
+    }
+
+    int finalAudioTrack = targetAudioTrack;
+    if (targetAudioTrack >= 0) {
+        m_project.tracks()[targetAudioTrack].clips.append(audioClip);
+    } else {
+        drift::Track audioTrack;
+        audioTrack.type = drift::TrackType::Audio;
+        audioTrack.clips.append(audioClip);
+        m_project.tracks().insert(directBelow, audioTrack);
+        finalAudioTrack = directBelow;
+    }
+
+    migrateAudioEffectsToCompanion(m_project, videoId, audioClip.id);
+
+    int vt = -1, vc = -1;
+    if (findClipById(m_project, audioClip.id, &finalAudioTrack, &vc)) {
+        m_selectedTrack = finalAudioTrack;
+        m_selectedClip = vc;
+        m_selection = {qMakePair(finalAudioTrack, vc)};
+    } else if (findClipById(m_project, videoId, &vt, &vc)) {
+        m_selectedTrack = vt;
+        m_selectedClip = vc;
+        m_selection = {qMakePair(vt, vc)};
+    }
+    pushProjectEdit(before, tr("Extract audio"));
+    finishEdit(tr("Audio extracted"));
+    setLastMessage(tr("Audio extracted — %1").arg(audioClip.name), QStringLiteral("success"));
+}
+
+bool AppController::canRestoreEmbeddedAudio(int trackIndex, int clipIndex) const
+{
+    if (!isValidClipIndex(trackIndex, clipIndex))
+        return false;
+    const drift::Clip &clip = m_project.tracks().at(trackIndex).clips.at(clipIndex);
+    if (clip.type != drift::ClipType::Video || !clip.suppressEmbeddedAudio)
+        return false;
+    if (const drift::MediaAsset *asset = clip.assetId.isEmpty() ? nullptr : m_project.asset(clip.assetId)) {
+        if (asset->hasAudioKnown && !asset->hasAudio)
+            return false;
+    }
+    return true;
+}
+
+void AppController::restoreEmbeddedAudio(int trackIndex, int clipIndex)
+{
+    if (!canRestoreEmbeddedAudio(trackIndex, clipIndex))
+        return;
+
+    const drift::Project before = m_project;
+    drift::Clip &videoClip = m_project.tracks()[trackIndex].clips[clipIndex];
+    videoClip.suppressEmbeddedAudio = false;
+    pushProjectEdit(before, tr("Restore audio"));
+    finishEdit(tr("Original audio restored"));
+}
+
+bool AppController::canRecombineLinkedAudio(int trackIndex, int clipIndex) const
+{
+    if (!isValidClipIndex(trackIndex, clipIndex))
+        return false;
+    const drift::Clip &videoClip = m_project.tracks().at(trackIndex).clips.at(clipIndex);
+    if (videoClip.type != drift::ClipType::Video || !videoClip.suppressEmbeddedAudio
+        || videoClip.linkId.isEmpty())
+        return false;
+    for (int t = 0; t < m_project.tracks().size(); ++t) {
+        const drift::Track &track = m_project.tracks().at(t);
+        if (track.type != drift::TrackType::Audio)
+            continue;
+        for (const drift::Clip &c : track.clips) {
+            if (c.linkId == videoClip.linkId && c.path == videoClip.path)
+                return true;
+        }
+    }
+    return false;
+}
+
+void AppController::recombineLinkedAudio(int trackIndex, int clipIndex)
+{
+    if (!canRecombineLinkedAudio(trackIndex, clipIndex))
+        return;
+
+    const drift::Project before = m_project;
+    const QString videoId = m_project.tracks().at(trackIndex).clips.at(clipIndex).id;
+    const QString linkId = m_project.tracks().at(trackIndex).clips.at(clipIndex).linkId;
+    const QString videoPath = m_project.tracks().at(trackIndex).clips.at(clipIndex).path;
+
+    drift::Clip &videoClip = m_project.tracks()[trackIndex].clips[clipIndex];
+    videoClip.suppressEmbeddedAudio = false;
+
+    for (int t = m_project.tracks().size() - 1; t >= 0; --t) {
+        drift::Track &track = m_project.tracks()[t];
+        if (track.type != drift::TrackType::Audio)
+            continue;
+        for (int c = track.clips.size() - 1; c >= 0; --c) {
+            if (track.clips.at(c).linkId == linkId && track.clips.at(c).path == videoPath)
+                track.clips.removeAt(c);
+        }
+    }
+
+    int remainingWithLink = 0;
+    for (const drift::Track &track : m_project.tracks()) {
+        for (const drift::Clip &c : track.clips) {
+            if (c.linkId == linkId)
+                ++remainingWithLink;
+        }
+    }
+    if (remainingWithLink <= 1) {
+        int vt = -1, vc = -1;
+        if (findClipById(m_project, videoId, &vt, &vc))
+            m_project.tracks()[vt].clips[vc].linkId.clear();
+    }
+
+    // Remove audio tracks emptied by recombining.
+    for (int t = m_project.tracks().size() - 1; t >= 0 && m_project.tracks().size() > 1; --t) {
+        const drift::Track &track = m_project.tracks().at(t);
+        if (track.type == drift::TrackType::Audio && !track.locked && track.clips.isEmpty()
+            && !track.isAdjustmentLane()) {
+            m_project.tracks().removeAt(t);
+        }
+    }
+
+    int vt = -1, vc = -1;
+    if (findClipById(m_project, videoId, &vt, &vc)) {
+        m_selectedTrack = vt;
+        m_selectedClip = vc;
+        m_selection = {qMakePair(vt, vc)};
+    }
+    pushProjectEdit(before, tr("Combine audio into video"));
+    finishEdit(tr("Audio combined into video clip"));
 }
 
 bool AppController::canUnlinkSelection() const
@@ -1384,6 +1567,111 @@ void AppController::selectTransformChildren(int trackIndex, int clipIndex)
         setSelection(children);
 }
 
+namespace {
+
+QString formatAspectLabel(int w, int h)
+{
+    if (w <= 0 || h <= 0)
+        return {};
+    const double r = static_cast<double>(w) / static_cast<double>(h);
+    if (qAbs(r - 16.0 / 9.0) < 0.03) return QStringLiteral("16:9");
+    if (qAbs(r - 9.0 / 16.0) < 0.03) return QStringLiteral("9:16");
+    if (qAbs(r - 1.0) < 0.03) return QStringLiteral("1:1");
+    if (qAbs(r - 4.0 / 5.0) < 0.03) return QStringLiteral("4:5");
+    if (qAbs(r - 4.0 / 3.0) < 0.03) return QStringLiteral("4:3");
+    if (qAbs(r - 3.0 / 4.0) < 0.03) return QStringLiteral("3:4");
+    if (qAbs(r - 21.0 / 9.0) < 0.05) return QStringLiteral("21:9");
+    const int g = std::gcd(w, h);
+    return QStringLiteral("%1:%2").arg(w / g).arg(h / g);
+}
+
+void reframeClipForCanvas(drift::Clip &clip, int targetW, int targetH, bool fillFrame)
+{
+    if (clip.type == drift::ClipType::Audio)
+        return;
+    targetW = qMax(1, targetW);
+    targetH = qMax(1, targetH);
+    const double srcW = clip.frameW > 1.0 ? clip.frameW : static_cast<double>(targetW);
+    const double srcH = clip.frameH > 1.0 ? clip.frameH : static_cast<double>(targetH);
+    const double sx = static_cast<double>(targetW) / srcW;
+    const double sy = static_cast<double>(targetH) / srcH;
+    const double s = fillFrame ? qMax(sx, sy) : qMin(sx, sy);
+    clip.frameW = srcW * s;
+    clip.frameH = srcH * s;
+    // Reset position/scale/anchor to clean centered 100% in the target canvas.
+    clip.positionX = {};
+    clip.positionY = {};
+    clip.scaleX = {};
+    clip.scaleY = {};
+    clip.anchorX = {};
+    clip.anchorY = {};
+}
+
+QByteArray framingFingerprint(const drift::Clip &c)
+{
+    drift::Clip f;
+    f.positionX = c.positionX;
+    f.positionY = c.positionY;
+    f.scaleX = c.scaleX;
+    f.scaleY = c.scaleY;
+    f.anchorX = c.anchorX;
+    f.anchorY = c.anchorY;
+    f.frameW = c.frameW;
+    f.frameH = c.frameH;
+    f.flipH = c.flipH;
+    f.flipV = c.flipV;
+    return drift::json::write(f);
+}
+
+QByteArray nonFramingFingerprint(drift::Clip c)
+{
+    c.positionX = {};
+    c.positionY = {};
+    c.scaleX = {};
+    c.scaleY = {};
+    c.anchorX = {};
+    c.anchorY = {};
+    c.frameW = 0.0;
+    c.frameH = 0.0;
+    c.flipH = false;
+    c.flipV = false;
+    return drift::json::write(c);
+}
+
+void copyFraming(const drift::Clip &from, drift::Clip &to)
+{
+    to.positionX = from.positionX;
+    to.positionY = from.positionY;
+    to.scaleX = from.scaleX;
+    to.scaleY = from.scaleY;
+    to.anchorX = from.anchorX;
+    to.anchorY = from.anchorY;
+    to.frameW = from.frameW;
+    to.frameH = from.frameH;
+    to.flipH = from.flipH;
+    to.flipV = from.flipV;
+}
+
+} // namespace
+
+QString AppController::sequenceAspectLabel(const QString &sequenceId) const
+{
+    return formatAspectLabel(m_project.sequenceWidth(sequenceId),
+                             m_project.sequenceHeight(sequenceId));
+}
+
+QStringList AppController::linkedTimelineIds() const
+{
+    QStringList ids{QString()}; // Master "" first.
+    for (const drift::MediaAsset &asset : m_project.assets()) {
+        if (asset.kind != drift::MediaKind::Composite)
+            continue;
+        if (const drift::Sequence *seq = m_project.sequence(asset.sequenceId); seq && seq->linkedToMaster)
+            ids.append(asset.sequenceId);
+    }
+    return ids;
+}
+
 QList<SequenceRef> AppController::sequenceTabs() const
 {
     QHash<QString, QString> names;
@@ -1392,8 +1680,15 @@ QList<SequenceRef> AppController::sequenceTabs() const
             names.insert(asset.sequenceId, asset.name);
     }
     QList<SequenceRef> tabs;
-    for (const QString &id : m_project.openSequenceTabs())
-        tabs.append({id, names.value(id, tr("Composite"))});
+    for (const QString &id : m_project.openSequenceTabs()) {
+        const drift::Sequence *seq = m_project.sequence(id);
+        const int w = m_project.sequenceWidth(id);
+        const int h = m_project.sequenceHeight(id);
+        tabs.append({id, names.value(id, tr("Composite")), w, h,
+                     seq ? seq->linkedToMaster : false,
+                     formatAspectLabel(w, h),
+                     seq ? static_cast<int>(seq->locallyModifiedClipIds.size()) : 0});
+    }
     return tabs;
 }
 
@@ -1403,14 +1698,22 @@ QList<SequenceRef> AppController::compositeSequences() const
     for (const drift::MediaAsset &asset : m_project.assets()) {
         if (asset.kind != drift::MediaKind::Composite || !m_project.hasSequence(asset.sequenceId))
             continue;
-        sequences.append({asset.sequenceId, asset.name});
+        const drift::Sequence *seq = m_project.sequence(asset.sequenceId);
+        const int w = m_project.sequenceWidth(asset.sequenceId);
+        const int h = m_project.sequenceHeight(asset.sequenceId);
+        sequences.append({asset.sequenceId, asset.name, w, h,
+                          seq ? seq->linkedToMaster : false,
+                          formatAspectLabel(w, h),
+                          seq ? static_cast<int>(seq->locallyModifiedClipIds.size()) : 0});
     }
     return sequences;
 }
 
 QList<SequenceRef> AppController::exportTimelineChoices() const
 {
-    QList<SequenceRef> choices{{QString(), tr("Main timeline")}};
+    const int mw = m_project.masterWidth();
+    const int mh = m_project.masterHeight();
+    QList<SequenceRef> choices{{QString(), tr("Master Timeline"), mw, mh, false, formatAspectLabel(mw, mh), 0}};
     choices.append(compositeSequences());
     return choices;
 }
@@ -1445,8 +1748,8 @@ QString AppController::createTimeline(const QString &name, const QString &folder
     asset.name = timelineName;
     asset.sequenceId = m_project.addSequence(tracks);
     asset.durationUs = 0;
-    asset.width = m_project.width();
-    asset.height = m_project.height();
+    asset.width = m_project.masterWidth();
+    asset.height = m_project.masterHeight();
     asset.fps = m_project.fps();
     asset.folderId = folderId;
     const QString assetId = m_project.addAsset(asset);
@@ -1457,6 +1760,526 @@ QString AppController::createTimeline(const QString &name, const QString &folder
     finishEdit(tr("Timeline created"));
     // A lock refusal resets m_project, so the asset is the proof the edit landed.
     return m_project.asset(assetId) ? assetId : QString();
+}
+
+QString AppController::createLinkedTimeline(const QString &name, int width, int height,
+                                            bool linkedToMaster, bool fillFrame)
+{
+    setPlaying(false);
+    const int targetW = qMax(16, width);
+    const int targetH = qMax(16, height);
+    const drift::Project before = m_project.detachedCopy();
+
+    QString timelineName = name.trimmed();
+    const QString arLabel = formatAspectLabel(targetW, targetH);
+    if (timelineName.isEmpty()) {
+        QSet<QString> names;
+        for (const drift::MediaAsset &existing : m_project.assets())
+            names.insert(existing.name);
+        int number = 2;
+        while (names.contains(tr("Timeline %1 — %2").arg(number).arg(arLabel)))
+            ++number;
+        timelineName = tr("Timeline %1 — %2").arg(number).arg(arLabel);
+    }
+
+    // Clone Master's tracks (keeping identical clip/track IDs for one-way sync!) and reframe.
+    drift::TrackList clonedTracks = m_project.rootTracks();
+    clonedTracks.detach();
+    QStringList syncedIds;
+    for (drift::Track &track : clonedTracks) {
+        track.clips.detach();
+        for (drift::Clip &clip : track.clips) {
+            if (!clip.id.isEmpty())
+                syncedIds.append(clip.id);
+            reframeClipForCanvas(clip, targetW, targetH, fillFrame);
+        }
+    }
+
+    const QString seqId = m_project.addSequence(clonedTracks);
+    if (drift::Sequence *seq = m_project.sequence(seqId)) {
+        seq->width = targetW;
+        seq->height = targetH;
+        seq->linkedToMaster = linkedToMaster;
+        seq->syncedMasterClipIds = syncedIds;
+    }
+
+    drift::MediaAsset asset;
+    asset.kind = drift::MediaKind::Composite;
+    asset.name = timelineName;
+    asset.sequenceId = seqId;
+    asset.durationUs = m_project.sequenceDurationUs(seqId);
+    asset.width = targetW;
+    asset.height = targetH;
+    asset.fps = m_project.fps();
+    asset.folderId = m_bin ? m_bin->currentFolderId() : QString();
+    m_project.addAsset(asset);
+
+    if (!m_project.openSequenceTabs().contains(seqId))
+        m_project.openSequenceTabs().append(seqId);
+
+    if (m_assetLibrary)
+        m_assetLibrary->syncToProject();
+    pushProjectEdit(before, tr("Linked timeline created"));
+    finishEdit(tr("Created %1 (%2)").arg(timelineName, arLabel));
+    emit sequenceTabsChanged();
+    openSequence(seqId);
+    return seqId;
+}
+
+void AppController::renameSequence(const QString &sequenceId, const QString &name)
+{
+    const QString trimmed = name.trimmed();
+    if (sequenceId.isEmpty() || trimmed.isEmpty())
+        return;
+    const drift::Project before = m_project.detachedCopy();
+    bool changed = false;
+    for (drift::MediaAsset &asset : m_project.assets()) {
+        if (asset.kind == drift::MediaKind::Composite && asset.sequenceId == sequenceId && asset.name != trimmed) {
+            asset.name = trimmed;
+            changed = true;
+            break;
+        }
+    }
+    if (!changed)
+        return;
+    if (m_assetLibrary)
+        m_assetLibrary->syncToProject();
+    pushProjectEdit(before, tr("Rename timeline"));
+    finishEdit(tr("Timeline renamed"));
+    emit sequenceTabsChanged();
+}
+
+void AppController::setSequenceAspectResolution(const QString &sequenceId, int width, int height,
+                                                bool reframeClips, bool fillFrame)
+{
+    if (width < 16 || height < 16 || !m_project.hasSequence(sequenceId))
+        return;
+    const drift::Project before = m_project.detachedCopy();
+    if (sequenceId.isEmpty()) {
+        m_project.setResolution(width, height);
+    } else {
+        m_project.setSequenceResolution(sequenceId, width, height);
+        for (drift::MediaAsset &asset : m_project.assets()) {
+            if (asset.kind == drift::MediaKind::Composite && asset.sequenceId == sequenceId) {
+                asset.width = width;
+                asset.height = height;
+                break;
+            }
+        }
+    }
+    if (reframeClips) {
+        if (sequenceId == m_project.activeSequenceId()) {
+            for (drift::Track &track : m_project.tracks())
+                for (drift::Clip &clip : track.clips)
+                    reframeClipForCanvas(clip, width, height, fillFrame);
+        } else if (drift::Sequence *seq = m_project.sequence(sequenceId)) {
+            for (drift::Track &track : seq->tracks)
+                for (drift::Clip &clip : track.clips)
+                    reframeClipForCanvas(clip, width, height, fillFrame);
+        }
+    }
+    pushProjectEdit(before, tr("Change timeline aspect ratio"));
+    finishEdit(tr("Timeline aspect ratio updated"));
+    emit sequenceTabsChanged();
+    if (m_projectFile)
+        emit m_projectFile->projectSetupChanged();
+    if (sequenceId == m_project.activeSequenceId())
+        emitPreviewFrame();
+}
+
+void AppController::setSequenceLinkedToMaster(const QString &sequenceId, bool linked)
+{
+    if (sequenceId.isEmpty() || !m_project.sequence(sequenceId))
+        return;
+    const drift::Project before = m_project.detachedCopy();
+    m_project.setSequenceLinked(sequenceId, linked);
+    pushProjectEdit(before, linked ? tr("Link timeline to Master") : tr("Unlink timeline from Master"));
+    finishEdit(linked ? tr("Timeline linked to Master (one-way)") : tr("Timeline unlinked"));
+    emit sequenceTabsChanged();
+}
+
+QString AppController::duplicateSequenceIndependent(const QString &sequenceId)
+{
+    if (!m_project.hasSequence(sequenceId))
+        return {};
+    const drift::Project before = m_project.detachedCopy();
+    const int w = m_project.sequenceWidth(sequenceId);
+    const int h = m_project.sequenceHeight(sequenceId);
+    QString baseName = tr("Master");
+    for (const drift::MediaAsset &asset : m_project.assets()) {
+        if (asset.kind == drift::MediaKind::Composite && asset.sequenceId == sequenceId) {
+            baseName = asset.name;
+            break;
+        }
+    }
+    drift::TrackList tracks = m_project.sequenceTracks(sequenceId);
+    tracks.detach();
+    for (drift::Track &t : tracks) {
+        t.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        for (drift::Clip &c : t.clips)
+            c.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    const QString newSeqId = m_project.addSequence(tracks);
+    if (drift::Sequence *seq = m_project.sequence(newSeqId)) {
+        seq->width = w;
+        seq->height = h;
+        seq->linkedToMaster = false;
+    }
+    drift::MediaAsset asset;
+    asset.kind = drift::MediaKind::Composite;
+    asset.name = tr("%1 (Copy)").arg(baseName);
+    asset.sequenceId = newSeqId;
+    asset.durationUs = m_project.sequenceDurationUs(newSeqId);
+    asset.width = w;
+    asset.height = h;
+    asset.fps = m_project.fps();
+    asset.folderId = m_bin ? m_bin->currentFolderId() : QString();
+    m_project.addAsset(asset);
+    m_project.openSequenceTabs().append(newSeqId);
+    if (m_assetLibrary)
+        m_assetLibrary->syncToProject();
+    pushProjectEdit(before, tr("Duplicate timeline"));
+    finishEdit(tr("Independent timeline created"));
+    emit sequenceTabsChanged();
+    openSequence(newSeqId);
+    return newSeqId;
+}
+
+void AppController::deleteSequence(const QString &sequenceId)
+{
+    if (sequenceId.isEmpty() || !m_project.hasSequence(sequenceId))
+        return;
+    setPlaying(false);
+    if (m_project.activeSequenceId() == sequenceId)
+        openSequence(QString());
+    const drift::Project before = m_project.detachedCopy();
+    QString assetIdToRemove;
+    for (const drift::MediaAsset &asset : m_project.assets()) {
+        if (asset.kind == drift::MediaKind::Composite && asset.sequenceId == sequenceId) {
+            assetIdToRemove = asset.id;
+            break;
+        }
+    }
+    m_project.removeSequence(sequenceId);
+    if (!assetIdToRemove.isEmpty()) {
+        m_project.assets().remove(assetIdToRemove);
+        m_project.assetOrder().removeAll(assetIdToRemove);
+    }
+    m_sequencePlayheads.remove(sequenceId);
+    if (m_assetLibrary)
+        m_assetLibrary->syncToProject();
+    pushProjectEdit(before, tr("Delete timeline"));
+    finishEdit(tr("Timeline deleted"));
+    emit sequenceTabsChanged();
+}
+
+void AppController::autoReframeSequenceClips(const QString &sequenceId, bool fillFrame)
+{
+    if (!m_project.hasSequence(sequenceId))
+        return;
+    const drift::Project before = m_project.detachedCopy();
+    const int w = m_project.sequenceWidth(sequenceId);
+    const int h = m_project.sequenceHeight(sequenceId);
+    if (sequenceId == m_project.activeSequenceId()) {
+        for (drift::Track &t : m_project.tracks())
+            for (drift::Clip &c : t.clips)
+                reframeClipForCanvas(c, w, h, fillFrame);
+    } else if (drift::Sequence *seq = m_project.sequence(sequenceId)) {
+        for (drift::Track &t : seq->tracks)
+            for (drift::Clip &c : t.clips)
+                reframeClipForCanvas(c, w, h, fillFrame);
+    }
+    pushProjectEdit(before, fillFrame ? tr("Smart reframe (Fill)") : tr("Reframe (Fit)"));
+    finishEdit(fillFrame ? tr("Clips reframed to Fill") : tr("Clips reframed to Fit"));
+}
+
+void AppController::resyncLinkedSequence(const QString &sequenceId, bool overwriteConflicts)
+{
+    if (sequenceId.isEmpty() || !m_project.sequence(sequenceId))
+        return;
+    const drift::Project before = m_project.detachedCopy();
+    drift::Sequence *seq = m_project.sequence(sequenceId);
+    seq->linkedToMaster = true;
+    if (overwriteConflicts) {
+        seq->locallyModifiedClipIds.clear();
+        seq->localDeletedClipIds.clear();
+    }
+    const int w = m_project.sequenceWidth(sequenceId);
+    const int h = m_project.sequenceHeight(sequenceId);
+    const QList<drift::Track> &masterTracks = m_project.rootTracks();
+    QList<drift::Track> &childTracks = (sequenceId == m_project.activeSequenceId())
+                                           ? m_project.tracks()
+                                           : static_cast<QList<drift::Track> &>(seq->tracks);
+    QHash<QString, drift::Clip> oldChildById;
+    for (const drift::Track &t : childTracks)
+        for (const drift::Clip &c : t.clips)
+            if (!c.id.isEmpty())
+                oldChildById.insert(c.id, c);
+
+    // Keep strictly local clips.
+    QList<drift::Clip> localExtras;
+    for (const drift::Track &t : childTracks)
+        for (const drift::Clip &c : t.clips)
+            if (seq->localAddedClipIds.contains(c.id))
+                localExtras.append(c);
+
+    drift::TrackList rebuilt = masterTracks;
+    rebuilt.detach();
+    QStringList synced;
+    for (drift::Track &t : rebuilt) {
+        t.clips.detach();
+        for (int i = t.clips.size() - 1; i >= 0; --i) {
+            drift::Clip &c = t.clips[i];
+            if (!overwriteConflicts && seq->localDeletedClipIds.contains(c.id)) {
+                t.clips.removeAt(i);
+                continue;
+            }
+            if (!c.id.isEmpty())
+                synced.append(c.id);
+            const auto oldIt = oldChildById.constFind(c.id);
+            if (oldIt != oldChildById.cend()) {
+                if (!overwriteConflicts && seq->locallyModifiedClipIds.contains(c.id))
+                    c = oldIt.value();
+                else
+                    copyFraming(oldIt.value(), c);
+            } else {
+                reframeClipForCanvas(c, w, h, false);
+            }
+        }
+    }
+    if (!rebuilt.isEmpty()) {
+        for (const drift::Clip &extra : localExtras)
+            rebuilt.first().clips.append(extra);
+    }
+    childTracks = std::move(rebuilt);
+    seq->syncedMasterClipIds = synced;
+    pushProjectEdit(before, tr("Resync linked timeline from Master"));
+    finishEdit(tr("Timeline synced from Master"));
+    emit sequenceTabsChanged();
+}
+
+void AppController::syncLinkedTimelinesFromMaster(const drift::Project &before)
+{
+    // Strict one-way guard: ONLY propagate when editing Master ("").
+    if (!m_project.activeSequenceId().isEmpty())
+        return;
+
+    const QList<drift::Track> &oldMaster = before.rootTracks();
+    const QList<drift::Track> &newMaster = m_project.rootTracks();
+
+    // Fast lookup of Master clips before and after this edit.
+    QHash<QString, QPair<QString, drift::Clip>> oldById;
+    for (const drift::Track &t : oldMaster)
+        for (const drift::Clip &c : t.clips)
+            if (!c.id.isEmpty())
+                oldById.insert(c.id, {t.id, c});
+
+    QHash<QString, QPair<int, drift::Clip>> newById;
+    for (int ti = 0; ti < newMaster.size(); ++ti) {
+        for (const drift::Clip &c : newMaster.at(ti).clips)
+            if (!c.id.isEmpty())
+                newById.insert(c.id, {ti, c});
+    }
+
+    // Collect only changed/added/removed clip IDs to keep sync incremental and blazingly fast.
+    QSet<QString> addedIds, removedIds, modifiedIds;
+    for (auto it = newById.constBegin(); it != newById.constEnd(); ++it) {
+        const auto oldIt = oldById.constFind(it.key());
+        if (oldIt == oldById.constEnd()) {
+            addedIds.insert(it.key());
+        } else if (drift::json::write(oldIt.value().second) != drift::json::write(it.value().second)
+                   || oldIt.value().first != newMaster.at(it.value().first).id) {
+            modifiedIds.insert(it.key());
+        }
+    }
+    for (auto it = oldById.constBegin(); it != oldById.constEnd(); ++it) {
+        if (!newById.contains(it.key()))
+            removedIds.insert(it.key());
+    }
+    if (addedIds.isEmpty() && removedIds.isEmpty() && modifiedIds.isEmpty()
+        && oldMaster.size() == newMaster.size())
+        return;
+
+    const QStringList seqIds = m_project.sequenceIds();
+    const int masterW = m_project.masterWidth();
+    const int masterH = m_project.masterHeight();
+    bool anyConflictChanged = false;
+
+    for (const QString &seqId : seqIds) {
+        drift::Sequence *seq = m_project.sequence(seqId);
+        if (!seq || !seq->linkedToMaster)
+            continue;
+        const int childW = seq->width > 0 ? seq->width : masterW;
+        const int childH = seq->height > 0 ? seq->height : masterH;
+        const bool sameAspect = qAbs((double(childW) / childH) - (double(masterW) / masterH)) < 0.02;
+
+        QSet<QString> deletedSet(seq->localDeletedClipIds.begin(), seq->localDeletedClipIds.end());
+        QSet<QString> addedLocalSet(seq->localAddedClipIds.begin(), seq->localAddedClipIds.end());
+        QSet<QString> localModSet(seq->locallyModifiedClipIds.begin(), seq->locallyModifiedClipIds.end());
+        QSet<QString> localFrameSet(seq->localFramingClipIds.begin(), seq->localFramingClipIds.end());
+        QSet<QString> syncedSet(seq->syncedMasterClipIds.begin(), seq->syncedMasterClipIds.end());
+
+        // Ensure matching track IDs exist in child without destroying extra local tracks.
+        QHash<QString, int> childTrackIndex;
+        for (int i = 0; i < seq->tracks.size(); ++i)
+            childTrackIndex.insert(seq->tracks.at(i).id, i);
+        for (const drift::Track &mt : newMaster) {
+            if (!childTrackIndex.contains(mt.id)) {
+                drift::Track nt = mt;
+                nt.clips.clear();
+                nt.transitions.clear();
+                const int idx = seq->tracks.size();
+                seq->tracks.append(nt);
+                childTrackIndex.insert(mt.id, idx);
+            } else {
+                // Keep transitions synced on matching track.
+                seq->tracks[childTrackIndex.value(mt.id)].transitions = mt.transitions;
+            }
+        }
+
+        // 1. Remove clips deleted from Master (unless strictly local to child).
+        if (!removedIds.isEmpty()) {
+            for (drift::Track &ct : seq->tracks) {
+                for (int i = ct.clips.size() - 1; i >= 0; --i) {
+                    const QString &cid = ct.clips.at(i).id;
+                    if (removedIds.contains(cid) && syncedSet.contains(cid) && !addedLocalSet.contains(cid)) {
+                        ct.clips.removeAt(i);
+                        syncedSet.remove(cid);
+                        localModSet.remove(cid);
+                        localFrameSet.remove(cid);
+                    }
+                }
+            }
+        }
+
+        // 2. Apply modifications to existing Master-linked clips (respecting local framing & conflicts).
+        for (const QString &cid : modifiedIds) {
+            if (deletedSet.contains(cid))
+                continue;
+            const auto newPair = newById.value(cid);
+            const drift::Track &targetMasterTrack = newMaster.at(newPair.first);
+            const int destTrackIdx = childTrackIndex.value(targetMasterTrack.id, -1);
+            if (destTrackIdx < 0)
+                continue;
+
+            int foundT = -1, foundC = -1;
+            for (int ti = 0; ti < seq->tracks.size() && foundT < 0; ++ti) {
+                for (int ci = 0; ci < seq->tracks.at(ti).clips.size(); ++ci) {
+                    if (seq->tracks.at(ti).clips.at(ci).id == cid) {
+                        foundT = ti;
+                        foundC = ci;
+                        break;
+                    }
+                }
+            }
+            if (foundT < 0)
+                continue;
+
+            // Conflict protection: never silently overwrite non-framing edits made locally in child.
+            if (localModSet.contains(cid)) {
+                anyConflictChanged = true;
+                continue;
+            }
+
+            drift::Clip updated = newPair.second;
+            const drift::Clip &existing = seq->tracks.at(foundT).clips.at(foundC);
+            if (!sameAspect || localFrameSet.contains(cid))
+                copyFraming(existing, updated);
+
+            if (foundT == destTrackIdx) {
+                seq->tracks[foundT].clips[foundC] = std::move(updated);
+            } else {
+                seq->tracks[foundT].clips.removeAt(foundC);
+                seq->tracks[destTrackIdx].clips.append(std::move(updated));
+            }
+        }
+
+        // 3. Insert newly added Master clips (smart-reframed for child's aspect ratio).
+        for (const QString &cid : addedIds) {
+            if (deletedSet.contains(cid) || syncedSet.contains(cid))
+                continue;
+            const auto newPair = newById.value(cid);
+            const drift::Track &targetMasterTrack = newMaster.at(newPair.first);
+            const int destTrackIdx = childTrackIndex.value(targetMasterTrack.id, -1);
+            if (destTrackIdx < 0)
+                continue;
+            drift::Clip copy = newPair.second;
+            if (!sameAspect)
+                reframeClipForCanvas(copy, childW, childH, false);
+            seq->tracks[destTrackIdx].clips.append(std::move(copy));
+            syncedSet.insert(cid);
+        }
+
+        seq->syncedMasterClipIds = syncedSet.values();
+        seq->locallyModifiedClipIds = localModSet.values();
+        seq->localFramingClipIds = localFrameSet.values();
+    }
+    if (anyConflictChanged)
+        emit sequenceTabsChanged();
+}
+
+void AppController::trackChildTimelineLocalEdits(const drift::Project &before)
+{
+    const QString activeId = m_project.activeSequenceId();
+    if (activeId.isEmpty())
+        return;
+    drift::Sequence *seq = m_project.sequence(activeId);
+    if (!seq || !seq->linkedToMaster)
+        return;
+
+    QHash<QString, drift::Clip> oldClips, newClips;
+    for (const drift::Track &t : before.tracks())
+        for (const drift::Clip &c : t.clips)
+            if (!c.id.isEmpty())
+                oldClips.insert(c.id, c);
+    for (const drift::Track &t : m_project.tracks())
+        for (const drift::Clip &c : t.clips)
+            if (!c.id.isEmpty())
+                newClips.insert(c.id, c);
+
+    QSet<QString> syncedSet(seq->syncedMasterClipIds.begin(), seq->syncedMasterClipIds.end());
+    QSet<QString> deletedSet(seq->localDeletedClipIds.begin(), seq->localDeletedClipIds.end());
+    QSet<QString> addedLocalSet(seq->localAddedClipIds.begin(), seq->localAddedClipIds.end());
+    QSet<QString> localModSet(seq->locallyModifiedClipIds.begin(), seq->locallyModifiedClipIds.end());
+    QSet<QString> localFrameSet(seq->localFramingClipIds.begin(), seq->localFramingClipIds.end());
+    bool metaChanged = false;
+
+    for (auto it = newClips.constBegin(); it != newClips.constEnd(); ++it) {
+        const QString &cid = it.key();
+        const auto oldIt = oldClips.constFind(cid);
+        if (oldIt == oldClips.constEnd()) {
+            if (!syncedSet.contains(cid)) {
+                addedLocalSet.insert(cid);
+                metaChanged = true;
+            }
+            continue;
+        }
+        if (!syncedSet.contains(cid))
+            continue;
+        if (framingFingerprint(oldIt.value()) != framingFingerprint(it.value())) {
+            localFrameSet.insert(cid);
+            metaChanged = true;
+        }
+        if (nonFramingFingerprint(oldIt.value()) != nonFramingFingerprint(it.value())) {
+            localModSet.insert(cid);
+            metaChanged = true;
+        }
+    }
+    for (auto it = oldClips.constBegin(); it != oldClips.constEnd(); ++it) {
+        const QString &cid = it.key();
+        if (!newClips.contains(cid) && syncedSet.contains(cid)) {
+            deletedSet.insert(cid);
+            metaChanged = true;
+        }
+    }
+
+    if (metaChanged) {
+        seq->localDeletedClipIds = deletedSet.values();
+        seq->localAddedClipIds = addedLocalSet.values();
+        seq->locallyModifiedClipIds = localModSet.values();
+        seq->localFramingClipIds = localFrameSet.values();
+        emit sequenceTabsChanged();
+    }
 }
 
 void AppController::newTimeline()
@@ -1482,6 +2305,8 @@ void AppController::openSequence(const QString &sequenceId)
         endMulticamSession();
     clearTransitionSelection();
     clearSelection();
+    const int prevW = m_project.width();
+    const int prevH = m_project.height();
     m_sequencePlayheads.insert(m_project.activeSequenceId(), m_playheadUs);
     m_project.activateSequence(sequenceId);
     // Every index-keyed cache (the MCP clip index among them) describes the timeline just left.
@@ -1490,6 +2315,9 @@ void AppController::openSequence(const QString &sequenceId)
     setPlayheadUs(m_sequencePlayheads.value(sequenceId, 0));
     emit sequenceTabsChanged();
     emit workAreaChanged();
+    if (m_projectFile && (m_project.width() != prevW || m_project.height() != prevH))
+        emit m_projectFile->projectSetupChanged();
+    emitPreviewFrame();
 }
 
 void AppController::openCompositeClip(int trackIndex, int clipIndex)

@@ -192,13 +192,17 @@ Item {
     }
 
     // The clip was selected by the press that asked for this, which already gave it an overlay.
-    function openContextMenu(clipIndex) {
+    // Retry once on the next tick in case the Repeater delegate is still materializing after selection.
+    function openContextMenu(clipIndex, retried) {
         for (let i = 0; i < overlays.count; i++) {
             const item = overlays.itemAt(i) as TimelineClipItem
             if (item && item.clipIndex === clipIndex) {
                 item.openContextMenu()
                 return
             }
+        }
+        if (!retried) {
+            Qt.callLater(function() { area.openContextMenu(clipIndex, true) })
         }
     }
 

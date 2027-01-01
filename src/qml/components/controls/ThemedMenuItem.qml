@@ -17,6 +17,14 @@ MenuItem {
     property bool sectionHeader: false
     // Action id whose live binding is shown right-aligned and muted.
     property string shortcutId: ""
+    readonly property color resolvedNeon: {
+        const palette = ["#F5B942", "#60A5FA", "#34D399", "#C084FC", "#F472B6",
+                         "#22D3EE", "#FB923C", "#A3E635", "#2DD4BF", "#818CF8", "#FBBF24"]
+        let h = 0
+        for (let i = 0; i < text.length; ++i)
+            h = (h * 31 + text.charCodeAt(i)) | 0
+        return palette[Math.abs(h) % palette.length]
+    }
     readonly property string _shortcutText: shortcutId.length > 0
         ? (Reactive.dependsOn(EditorState.keymap.chords),
            Theme.shortcutDisplay(EditorState.shortcutFor(shortcutId))) : ""
@@ -52,21 +60,21 @@ MenuItem {
                 width: visible ? implicitWidth : 0
                 glyph: root.icon.name
                 iconSize: Theme.iconSizeMd
-                iconColor: root.enabled ? Theme.c.themedMenuItem.foreground
+                iconColor: root.enabled ? root.resolvedNeon
                                         : Theme.c.themedMenuItem.foregroundDisabled
-                opacity: root.enabled ? 1 : 0.5
+                opacity: root.enabled ? 1 : 0.45
             }
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.text
-                color: root.sectionHeader ? Theme.c.themedMenuItem.sectionForeground
-                                          : Theme.c.themedMenuItem.foreground
+                color: root.sectionHeader ? Qt.lighter("#F5B942", 1.15)
+                                          : Qt.lighter(root.resolvedNeon, root.highlighted ? 1.25 : 1.15)
                 // A header is dimmer by design, so it must not also take the disabled dimming.
-                opacity: root.sectionHeader || root.enabled ? 1 : 0.5
+                opacity: root.sectionHeader || root.enabled ? 1 : 0.45
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeXs
-                font.weight: root.sectionHeader ? Font.DemiBold : Font.Normal
+                font.weight: root.sectionHeader ? Font.DemiBold : (root.highlighted ? Font.DemiBold : Font.Medium)
                 elide: Text.ElideRight
             }
         }
@@ -92,7 +100,7 @@ MenuItem {
         visible: root.subMenu !== null
         glyph: Theme.icons.chevronRight
         iconSize: Theme.iconSizeMd
-        iconColor: Theme.c.themedMenuItem.icon
+        iconColor: root.resolvedNeon
     }
 
     background: ThemeSlot {
@@ -100,9 +108,18 @@ MenuItem {
         control: root
         fallback: Component {
             Rectangle {
-                radius: Theme.c.themedMenuItem.radius
-                color: root.highlighted && root.enabled ? Theme.c.themedMenuItem.backgroundHighlighted
-                                                       : "transparent"
+                anchors.fill: parent
+                anchors.leftMargin: root.sectionHeader ? 0 : 3
+                anchors.rightMargin: root.sectionHeader ? 0 : 3
+                anchors.topMargin: root.sectionHeader ? 0 : 1
+                anchors.bottomMargin: root.sectionHeader ? 0 : 1
+                radius: Theme.radiusSm
+                color: root.sectionHeader ? "transparent"
+                       : (root.highlighted && root.enabled ? Qt.lighter(Theme.panelAccent, 1.4)
+                                                           : Theme.panelAccent)
+                border.width: root.sectionHeader ? 0 : 1
+                border.color: root.highlighted && root.enabled ? Qt.lighter(Theme.panelBorder, 1.9)
+                                                               : Qt.lighter(Theme.panelBorder, 1.15)
 
                 Behavior on color {
                     ColorAnimation { duration: Theme.durationFast; easing.type: Theme.easing }

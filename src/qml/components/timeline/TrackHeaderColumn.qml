@@ -77,11 +77,13 @@ Item {
     // The one definition of a row's height, shared with TimelinePanel and AndroidTimeline. It
     // used to be duplicated in all three, which had to agree or the headers slid out of line
     // with their rows; the nested-lane rule made keeping three copies in step untenable.
+    property real autoFitScale: 1.0
+
     function trackHeight(index) {
         // Reading `tracks` is what gives callers' bindings a dependency to re-evaluate on —
         // EditorState.trackRowHeight is a plain call and carries none of its own.
         Reactive.dependsOn(tracks.length)
-        return EditorState.trackRowHeight(index, {
+        const raw = EditorState.trackRowHeight(index, {
             "video": Theme.trackHeightVideo,
             "audio": Theme.trackHeightAudio,
             "text": Theme.trackHeightText,
@@ -91,6 +93,9 @@ Item {
             "lane": Theme.adjustmentLaneHeight,
             "ribbon": compact ? Theme.adjustmentLaneHeight : Theme.adjustmentRibbonHeight
         })
+        if (raw <= 0 || autoFitScale >= 0.999)
+            return raw
+        return Math.max(24, Math.round(raw * autoFitScale))
     }
 
     // Raise a row so N channel lanes each get a workable height. Only ever grows, and only
@@ -114,7 +119,8 @@ Item {
     // A nested lane has no header of its own: it belongs to the row above it, whose header
     // already names it.
     function trackOccupiesARow(index) {
-        return index >= 0 && index < tracks.length && !tracks[index].isAdjustmentLane
+        return index >= 0 && index < tracks.length
+               && (!tracks[index].isAdjustmentLane || tracks[index].showAsRow === true)
     }
 
     // Video-track clip display modes, matching Track::ClipDisplay.
@@ -187,6 +193,20 @@ Item {
                 ordinal++
         }
         return Math.max(1, ordinal)
+    }
+
+    property bool dropCreatesNewTrack: false
+    property int dropNewTrackIndex: 0
+    property real dropGhostSpacerHeight: 0
+
+    function rawTrackBoundaryY(insertIndex) {
+        var cursor = 0
+        for (var i = 0; i < insertIndex && i < tracks.length; i++) {
+            if (!trackOccupiesARow(i))
+                continue
+            cursor += trackHeight(i) + Theme.trackGap
+        }
+        return cursor
     }
 
     function trackRowTop(index) {
@@ -310,6 +330,33 @@ Item {
     // Insertion line while reordering tracks.
     TrackHeaderInsertLine {
         column: root
+    }
+
+    // Matching header placeholder for the live new-layer drop preview (keeps Main Track anchored).
+    Rectangle {
+        visible: root.dropCreatesNewTrack && root.dropGhostSpacerHeight > 0
+        readonly property real pillHeight: Math.min(34, root.dropGhostSpacerHeight)
+        readonly property real boundaryY: root.rawTrackBoundaryY(root.dropNewTrackIndex) - root.contentY
+        x: 4
+        y: root.dropNewTrackIndex === 0
+           ? Math.max(0, boundaryY - pillHeight)
+           : boundaryY - pillHeight / 2
+        width: Math.max(0, root.width - 8)
+        height: pillHeight
+        z: 25
+        radius: Theme.radiusSm
+        color: Qt.lighter(Theme.panelAccent, 1.15)
+        border.width: 1.5
+        border.color: "#F5B942"
+
+        Text {
+            anchors.centerIn: parent
+            text: qsTr("+ New Layer")
+            color: Qt.lighter("#F5B942", 1.25)
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeXs
+            font.weight: Font.DemiBold
+        }
     }
 
     // Drag to widen the header column; double-click restores the default.

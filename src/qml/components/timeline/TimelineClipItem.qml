@@ -172,7 +172,7 @@ Item {
 
     // A finger leaves no cursor position behind, so the menu opens where the press landed.
     function popupContextMenu(menu) {
-        if (trackClips && trackClips.lastPressTouch && !touchMode)
+        if (trackClips && trackClips.lastPressTouch)
             menu.popup(trackClips, trackClips.dragPointer.x, trackClips.dragPointer.y)
         else
             menu.popup()
@@ -262,9 +262,8 @@ Item {
             const dx = Math.abs(p.x - edgePressSceneX)
             const dy = Math.abs(p.y - edgePressSceneY)
             const slop = Qt.styleHints.startDragDistance
-            // Vertical has to both clear the threshold and beat horizontal: a trim is the
-            // reason these strips exist, so anything ambiguous stays a trim.
-            if (dy > slop && dy > dx)
+            // Vertical has to clearly dominate before a trim handle turns into a layer scroll.
+            if (dy > slop && dy > dx * 1.4)
                 edgeAxis = 2
             else if (dx > slop)
                 edgeAxis = 1

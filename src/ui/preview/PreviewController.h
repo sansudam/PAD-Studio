@@ -120,6 +120,8 @@ class PreviewController : public QObject
     Q_PROPERTY(QString activeTool READ activeTool NOTIFY activeToolChanged FINAL)
     // Grips are drawn only while the picture holds still and there is a canvas to put them on.
     Q_PROPERTY(bool handlesVisible READ handlesVisible NOTIFY handlesVisibleChanged FINAL)
+    // User toggle for showing/hiding the preview transform box, corner handles, and chip bar.
+    Q_PROPERTY(bool transformOverlayVisible READ transformOverlayVisible WRITE setTransformOverlayVisible NOTIFY transformOverlayVisibleChanged FINAL)
 
 public:
     explicit PreviewController(AppController &app, QObject *parent = nullptr);
@@ -200,6 +202,8 @@ public:
     bool maskEditActive() const;
     QString activeTool() const { return m_activeTool; }
     bool handlesVisible() const { return m_handlesVisible; }
+    bool transformOverlayVisible() const { return m_transformOverlayVisible; }
+    void setTransformOverlayVisible(bool visible);
 
     // Editor viewport navigation. Orbit is in degrees; pan in canvas px of pointer travel; dolly in wheel
     // steps (+ toward the target). Each re-renders the preview.
@@ -434,6 +438,7 @@ signals:
     void maskEditActiveChanged();
     void activeToolChanged();
     void handlesVisibleChanged();
+    void transformOverlayVisibleChanged();
 
 private:
     bool canvasBoxContains(const drift::PreviewBox &box, const QPointF &point) const;
@@ -549,4 +554,5 @@ private:
     QString m_maskingTool;
     QString m_activeTool = QStringLiteral("transform");
     bool m_handlesVisible = false;
+    bool m_transformOverlayVisible = true;
 };

@@ -41,7 +41,7 @@ using Vertex = QSGGeometry::ColoredPoint2D;
 
 constexpr int kCornerSegments = 5;
 constexpr double kWaveformWindowMax = 4096.0;
-constexpr double kFilmstripTileWidth = 120.0;
+constexpr double kFilmstripTileWidth = 96.0;
 constexpr int kFilmstripFrameCount = 8;
 constexpr int kMaxCachedTextures = 160;
 constexpr qsizetype kMaxCachedTextureBytes = 64ll * 1024 * 1024;
@@ -517,19 +517,29 @@ TimelineTrackItem::TimelineTrackItem(QQuickItem *parent)
 
     m_longPress.setSingleShot(true);
     connect(&m_longPress, &QTimer::timeout, this, [this] {
-        if (!m_drag.pressed || m_drag.moving || m_drag.didDrag || m_drag.rightButton)
+        if (!m_drag.pressed || m_drag.moving || m_drag.didDrag || m_drag.rightButton
+            || m_drag.menuOpened || m_drag.slipping)
             return;
-        if (!m_drag.touch || !m_viewState || m_viewState->multiSelectActive())
+        if (!m_editor || !m_viewState || m_viewState->multiSelectActive())
             return;
-        m_drag.armed = true;
-        m_drag.liftItemPos = mapFromScene(m_drag.lastScenePos);
-        // The Flickable may no longer steal this gesture: the clip is picked up.
+        if (!m_clips || m_drag.clipIndex < 0 || m_drag.clipIndex >= m_clips->rows().size())
+            return;
+        m_drag.menuOpened = true;
+        m_drag.armed = false;
+        m_drag.pointer = mapFromScene(m_drag.lastScenePos);
+        emit dragPointerChanged();
+        if (m_lastPressTouch != m_drag.touch) {
+            m_lastPressTouch = m_drag.touch;
+            emit lastPressTouchChanged();
+        }
+        // Hold grab until finger/pointer lifts so the release does not re-trigger tap or pan.
         setKeepMouseGrab(true);
         setKeepTouchGrab(true);
         callHaptic("pickUp");
-        if (m_editor && !isSelected(m_drag.clipIndex))
+        if (!isSelected(m_drag.clipIndex))
             m_editor->selectClip(m_trackIndex, m_drag.clipIndex);
-        emit draggingChanged();
+        updateActiveSet();
+        emit contextMenuRequested(m_drag.clipIndex);
         scheduleRebuild();
     });
 
@@ -1085,7 +1095,7 @@ void TimelineTrackItem::build()
         }
     }
     for (int i = 0; i < rows.size(); ++i) {
-        if (m_drag.moving && i == m_drag.clipIndex)
+        if ((m_drag.moving || m_drag.armed) && i == m_drag.clipIndex)
             continue;
         const QRectF rect = effectiveRect(i);
         const bool selected = isSelected(i);
@@ -1101,8 +1111,9 @@ void TimelineTrackItem::build()
         if (!qIsNaN(m_drag.rowTop))
             drawn.moveTop(m_drag.rowTop);
         appendClip(m_drag.clipIndex, drawn, isSelected(m_drag.clipIndex), true, m_drag.touch);
-    } else if (m_drag.armed && m_drag.clipIndex >= 0 && m_drag.clipIndex < rows.size())
+    } else if (m_drag.armed && m_drag.clipIndex >= 0 && m_drag.clipIndex < rows.size()) {
         appendClip(m_drag.clipIndex, effectiveRect(m_drag.clipIndex), true, true, true);
+    }
 }
 
 void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selected, bool lit,
@@ -1115,10 +1126,10 @@ void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selec
 
     QRectF rect = baseRect;
     if (lifted) {
-        // The touch lift: the held clip grows a little, from its centre.
-        const QPointF c = rect.center();
-        rect = QRectF(c.x() - rect.width() * 0.515, c.y() - rect.height() * 0.515,
-                      rect.width() * 1.03, rect.height() * 1.03);
+        // Never scale horizontally from rect.center(): on a 5+ minute documentary clip, a 1.03x
+        // horizontal grow shifts the rendered left edge seconds past the clip start and trim
+        // handle. Keep exact timeline X bounds and give only a subtle vertical lift.
+        rect.adjust(0.0, -1.0, 0.0, 1.0);
     }
 
     // A layer pinned to a clip hangs off it: squared top, reaching up to the top of its lane so it
@@ -1181,12 +1192,13 @@ void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selec
 
     // --- body --------------------------------------------------------------------------------
     const bool isAdjustment = row.kind == QLatin1String("adjustment");
+    const bool isGoldenAdjustment = isAdjustment && row.adjustmentKind == QLatin1String("videoEffects");
     QColor base;
     if (isAdjustment) {
         base = row.adjustmentKind == QLatin1String("audioEffects") ? s.adjustmentAudio
                : row.adjustmentKind == QLatin1String("mask")       ? s.adjustmentMask
                : row.adjustmentKind == QLatin1String("transform")  ? s.adjustmentTransform
-                                                                   : s.adjustmentVideo;
+                                                                   : QColor(QStringLiteral("#D4A22A"));
     } else {
         const QString type = row.kind == QLatin1String("composite") ? QStringLiteral("composite")
                              : m_trackType == QLatin1String("shape") ? QStringLiteral("graphic")
@@ -1203,6 +1215,10 @@ void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selec
     if (lit)
         base = base.lighter(115);
     appendRoundedRect(m_under, rect, s.radiusSm, base, ox, clipCorners);
+    if (isGoldenAdjustment && !selected) {
+        const QColor goldBorder(QStringLiteral("#F5CE5E"));
+        appendOutline(m_under, rect, s.radiusSm, 1.0, goldBorder, ox, clipCorners);
+    }
     const double clipRadius = std::min(s.radiusSm, std::min(rect.width(), rect.height()) / 2.0);
 
     const bool bandTrack = m_trackType == QLatin1String("video")
@@ -1211,8 +1227,8 @@ void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selec
     const double band = std::min(s.headerBandHeight, std::max(0.0, rect.height() * 0.5));
     const bool showWaveform = m_clipDisplay == 2;
     const bool showWaveformBar = m_trackType == QLatin1String("video") && m_clipDisplay == 1
-                                 && row.hasEmbeddedAudio && rect.height() - band >= 30.0;
-    const double barHeight = std::max(12.0, std::round((rect.height() - band) * 0.3));
+                                 && row.hasEmbeddedAudio && rect.height() - band >= 20.0;
+    const double barHeight = std::max(12.0, std::round((rect.height() - band) * 0.32));
 
     // --- keyframe markers: where to put them ---------------------------------------------------
     // One diamond per time this clip has a key at, so a glance says where the animation turns
@@ -1254,7 +1270,7 @@ void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selec
                           rect.width(),
                           showWaveformBar ? barHeight : std::max(0.0, rect.height() - band));
         if (showWaveformBar)
-            appendRoundedRect(m_over, area, clipRadius, s.waveformBarBackground, ox,
+            appendRoundedRect(m_over, area, clipRadius, QColor(7, 42, 46, 224), ox,
                               clipCorners & (BottomLeft | BottomRight));
         for (const Pass &p : std::as_const(passes)) {
             const QRectF passArea(p.left, area.top(), p.width, area.height());
@@ -1282,7 +1298,10 @@ void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selec
                            && m_editor->playback()->useProxies() && row.kind == QLatin1String("video")
                            && m_assets->hasProxyForPath(row.path);
         const QRectF bandRect(rect.left(), rect.top(), rect.width(), band);
-        appendRoundedRect(m_over, bandRect, clipRadius, proxy ? s.proxyBand : s.scrim, ox,
+        const QColor headerBg = proxy ? s.proxyBand
+                              : m_trackType == QLatin1String("video") ? QColor(15, 94, 99, 238)
+                              : s.scrim;
+        appendRoundedRect(m_over, bandRect, clipRadius, headerBg, ox,
                           clipCorners & (TopLeft | TopRight));
 
         QString assetId;
@@ -1346,11 +1365,29 @@ void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selec
             drawBadge(s.warning, tr("Waiting for permission to run this 3D scene’s code. Select the clip to allow it."));
 
         const double nameRoom = std::max(0.0, rowLeft + rowWidth - x - pillsWidth);
-        const QString name = tinyMetrics.elidedText(row.name, Qt::ElideRight, nameRoom);
+        QString durSuffix;
+        if (m_trackType == QLatin1String("video") && row.duration > 0.0 && nameRoom > 110.0) {
+            const int totalSec = int(std::floor(row.duration));
+            const int hh = totalSec / 3600;
+            const int mm = (totalSec % 3600) / 60;
+            const int ss = totalSec % 60;
+            durSuffix = hh > 0 ? QStringLiteral("  %1:%2:%3").arg(hh, 2, 10, QLatin1Char('0')).arg(mm, 2, 10, QLatin1Char('0')).arg(ss, 2, 10, QLatin1Char('0'))
+                               : QStringLiteral("  %1:%2").arg(mm, 2, 10, QLatin1Char('0')).arg(ss, 2, 10, QLatin1Char('0'));
+        }
+        const double durW = durSuffix.isEmpty() ? 0.0 : tinyMetrics.horizontalAdvance(durSuffix);
+        const QString name = tinyMetrics.elidedText(row.name, Qt::ElideRight, std::max(0.0, nameRoom - durW));
         if (!name.isEmpty()) {
             m_labels.append({name, QPointF(x - ox, centerY - tinyMetrics.height() / 2.0),
                              s.fontSizeTiny, s.onMedia, false});
-            x += tinyMetrics.horizontalAdvance(name) + spacing;
+            x += tinyMetrics.horizontalAdvance(name);
+            if (!durSuffix.isEmpty()) {
+                QColor durCol = s.onMedia;
+                durCol.setAlphaF(0.78);
+                m_labels.append({durSuffix, QPointF(x - ox, centerY - tinyMetrics.height() / 2.0),
+                                 s.fontSizeTiny, durCol, false});
+                x += durW;
+            }
+            x += spacing;
         } else {
             x += spacing;
         }
@@ -1470,7 +1507,9 @@ void TimelineTrackItem::appendClip(int index, const QRectF &baseRect, bool selec
             m_labels.append({elided,
                              QPointF(rect.left() + 6.0 - ox,
                                      contentRect.center().y() - tinyMetrics.height() / 2.0),
-                             s.fontSizeTiny, s.onMedia, false});
+                             s.fontSizeTiny,
+                             isGoldenAdjustment ? QColor(QStringLiteral("#181308")) : s.onMedia,
+                             isGoldenAdjustment});
     }
 
     if (m_trackType == QLatin1String("text") || m_trackType == QLatin1String("subtitle")) {
@@ -1683,7 +1722,7 @@ void TimelineTrackItem::buildWaveform(int index, const QRectF &area, double clip
 
     const double left = area.left() + span.left;
     const int w = std::max(1, int(std::floor(span.width)));
-    const QColor color = s.waveform;
+    const QColor color = bar ? QColor(45, 212, 191, 228) : s.waveform;
     const auto columnPeak = [w](const QVector<float> &values, int x) {
         const int n = values.size();
         int i0 = int(qint64(x) * n / w);
@@ -1875,7 +1914,7 @@ void TimelineTrackItem::buildFilmstrip(int index, const QRectF &body, const QRec
     const int frameCount = singleFrame ? 1 : kFilmstripFrameCount;
     const QString sourcePath = row.kind == QLatin1String("video") ? row.path : QString();
     const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-    const int decodeHeight = int(std::ceil(68.0 * dpr));
+    const int decodeHeight = std::clamp(int(std::ceil(body.height() * dpr)), 36, 160);
 
     const timelinelayout::TileGrid grid =
         timelinelayout::tileGrid(body.left(), body.width(), inPoint, outPoint, row.sourceDuration,
@@ -1960,22 +1999,23 @@ QSGNode *TimelineTrackItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeDat
     int clipsUsed = 0;
     for (int i = 0; i < m_tiles.size(); ++i) {
         const Tile &tile = m_tiles.at(i);
-        QSGTexture *texture = root->textures.value(tile.key);
+        const QString texKey = tile.key + QLatin1Char('@') + QString::number(tile.image.height());
+        QSGTexture *texture = root->textures.value(texKey);
         if (!texture) {
             texture = win->createTextureFromImage(tile.image, QQuickWindow::TextureCanUseAtlas);
             if (!texture)
                 continue;
             texture->setFiltering(QSGTexture::Linear);
-            root->textures.insert(tile.key, texture);
+            root->textures.insert(texKey, texture);
             // Approximate the backing upload size using the source image. A count
             // alone keeps an excessive amount of texture memory for tall filmstrips.
             const qsizetype bytes = tile.image.sizeInBytes();
-            root->textureBytes.insert(tile.key, bytes);
+            root->textureBytes.insert(texKey, bytes);
             root->cachedTextureBytes += bytes;
         }
         if (!texture)
             continue;
-        root->textureStamps.insert(tile.key, m_frameCounter);
+        root->textureStamps.insert(texKey, m_frameCounter);
         QSGImageNode *node = nullptr;
         if (i < root->images.size()) {
             node = root->images.at(i);
@@ -2130,11 +2170,14 @@ void TimelineTrackItem::mousePressEvent(QMouseEvent *event)
     Zone zone = Zone::None;
     const int index = clipAt(event->position(), &zone);
     // The device behind this press, not the timeline's mode: a finger on the desktop timeline
-    // pans, lifts and taps like it does on Android.
+    // pans, lifts and taps like it does on Android. A stylus uses precise pointer semantics even
+    // when Android synthesizes a mouse event for it.
     const QPointingDevice *device = event->pointingDevice();
+    const bool isStylus = device && (device->type() == QInputDevice::DeviceType::Stylus
+                                     || device->type() == QInputDevice::DeviceType::Airbrush);
     const bool touch = (m_viewState && m_viewState->touchMode())
                        || (device && device->type() == QInputDevice::DeviceType::TouchScreen)
-                       || event->source() != Qt::MouseEventNotSynthesized;
+                       || (!isStylus && event->source() != Qt::MouseEventNotSynthesized);
     if (m_lastPressTouch != touch) {
         m_lastPressTouch = touch;
         emit lastPressTouchChanged();
@@ -2159,7 +2202,7 @@ void TimelineTrackItem::mousePressEvent(QMouseEvent *event)
     // treating it as dead left a finger-wide strip at each end of every clip that did nothing.
     const bool touchEdgeOfUnselected = touch && index >= 0
                                        && zone != Zone::None && !isSelected(index);
-    const bool slipToolPress = m_slipTool && !touch && event->button() == Qt::LeftButton;
+    const bool slipToolPress = m_slipTool && event->button() == Qt::LeftButton;
     if (index < 0 || (zone != Zone::Body && !touchEdgeOfUnselected && !slipToolPress) || !m_editor
         || !m_viewState) {
         event->ignore();
@@ -2209,9 +2252,9 @@ void TimelineTrackItem::mousePressEvent(QMouseEvent *event)
     }
 
     // On a pointer the clip owns the press outright; on touch the Flickable may still take it
-    // for a pan until a press-and-hold picks the clip up. 400 ms is Android's own long-press.
+    // for a pan until a press-and-hold opens the context menu at ~500 ms.
     setKeepMouseGrab(!touch);
-    m_longPress.start(touch ? 400 : 800);
+    m_longPress.start(touch ? 500 : 600);
 
     // Touch selects on release instead: a pan that happens to start on a clip is someone
     // scrolling, and selecting on touch-down made every such pan select whatever it began on.
@@ -2315,28 +2358,40 @@ void TimelineTrackItem::mouseMoveEvent(QMouseEvent *event)
     if (!m_drag.moving) {
         const bool pastThreshold = std::abs(delta.x()) > 2.0 || std::abs(delta.y()) > 2.0;
         if (m_drag.touch) {
+            const int slop = QGuiApplication::styleHints()->startDragDistance();
             if (!m_drag.armed) {
-                // Not picked up yet: this is someone panning. Let it go, and do not let the
-                // long-press fire under a moving finger.
-                if (delta.manhattanLength() > QGuiApplication::styleHints()->startDragDistance())
-                    m_longPress.stop();
-                event->ignore();
-                return;
-            }
-            // Picked up. A finger never holds perfectly still, so the clip only starts to move
-            // once it has clearly been dragged; letting go before that puts it back.
-            const QPointF sinceLift = mapFromScene(event->scenePosition()) - m_drag.liftItemPos;
-            if (sinceLift.manhattanLength() < QGuiApplication::styleHints()->startDragDistance()) {
-                m_drag.lastScenePos = event->scenePosition();
-                event->accept();
-                return;
+                if (delta.manhattanLength() <= slop) {
+                    m_drag.lastScenePos = event->scenePosition();
+                    event->accept();
+                    return;
+                }
+                // Moved before the 500 ms long-press threshold: cancel menu timer.
+                m_longPress.stop();
+                // Preserve direct horizontal drag-to-move for an already-selected clip; let
+                // vertical drags and drags on unselected clips scroll the timeline smoothly.
+                if (m_drag.wasSelected && !m_viewState->multiSelectActive()
+                    && std::abs(delta.x()) > std::abs(delta.y()) * 1.2) {
+                    beginMove();
+                } else {
+                    event->ignore();
+                    return;
+                }
+            } else {
+                const QPointF sinceLift = mapFromScene(event->scenePosition()) - m_drag.liftItemPos;
+                if (sinceLift.manhattanLength() < slop) {
+                    m_drag.lastScenePos = event->scenePosition();
+                    event->accept();
+                    return;
+                }
+                beginMove();
             }
         } else if (!pastThreshold || m_viewState->multiSelectActive()) {
             m_drag.lastScenePos = event->scenePosition();
             event->accept();
             return;
+        } else {
+            beginMove();
         }
-        beginMove();
     }
     applyDrag(event->scenePosition());
     event->accept();
@@ -2392,13 +2447,6 @@ void TimelineTrackItem::finishPress(bool canceled)
         return; // the press already selected it
     if (drag.touch) {
         if (drag.wasSelected) {
-            // A tap on a clip that is already selected opens its menu on the desktop timeline.
-            // On the touch-only timeline it keeps the selection as it is, so a multi-selection
-            // is not lost to a stray tap on one of its members.
-            if (m_viewState && !m_viewState->touchMode()) {
-                updateActiveSet();
-                emit contextMenuRequested(drag.clipIndex);
-            }
             return;
         }
         callHaptic("select");

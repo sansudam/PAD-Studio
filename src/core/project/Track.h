@@ -74,6 +74,9 @@ struct Track
     AdjustmentScope adjustmentScope = AdjustmentScope::AllBelow;
     // Set iff type == Adjustment && adjustmentScope == ParentTrack.
     QString parentTrackId;
+    // True for user-visible CapCut-style track-scoped adjustment rows sitting directly above
+    // parentTrackId (while remaining strictly scoped to parentTrackId in the compositor).
+    bool showAsRow = false;
     // Range tracks only: the last track the layer covers. Kept when that track is moved above
     // the layer, so moving it back restores the group.
     QString spanEndTrackId;

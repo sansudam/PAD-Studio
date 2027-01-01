@@ -110,6 +110,7 @@ private:
     void migrateCutTrim();
     void migrateSourceLabBin();
     void migrateSceneGraph();
+    void migrateColorLayout();
     void fixActive();
     bool editQuietly(const QString &id, const std::function<bool(Workspace &)> &edit);
 

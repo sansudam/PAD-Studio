@@ -18,22 +18,11 @@ Item {
     readonly property var fit: {
         const wants = [true, row.wantSolo, row.wantMute, row.wantHide]
         const secondary = [row.wantMic, row.wantLanes]
-        const cap = Math.max(0, Math.floor((row.width - nameLeft - padRight - nameMin) / slotWidth))
+        const cap = Math.max(0, Math.floor((row.width - nameLeft - padRight - nameMin) / slotWidth) - 1)
         const secondaryCols = row.twoLine
             ? Math.min(2, Math.max(0, Math.floor((row.width - nameLeft - padRight) / slotWidth))) : 0
-        let overflow = !row.twoLine && secondary.some(w => w)
-        for (let i = 0; i < 2; ++i) {
-            if (row.twoLine && secondary[i] && i < 2 - secondaryCols)
-                overflow = true
-        }
-        let cols = Math.min(4, Math.max(0, cap - (overflow ? 1 : 0)))
-        for (let i = 0; i < 4; ++i) {
-            if (wants[i] && i < 4 - cols)
-                overflow = true
-        }
-        if (overflow)
-            cols = Math.min(4, Math.max(0, cap - 1))
-        return { overflow: overflow, cols: cols, secondaryCols: secondaryCols }
+        let cols = Math.min(4, cap)
+        return { overflow: true, cols: cols, secondaryCols: secondaryCols }
     }
 
     TrackHeaderLaneToggle {
@@ -65,17 +54,6 @@ Item {
         y: ctl.row.blockTop
         height: ctl.row.line1Height
 
-        Item {
-            visible: ctl.fit.overflow
-            width: ctl.slotWidth
-            height: line1.height
-            TrackHeaderOverflowButton {
-                id: overflowButton
-                anchors.horizontalCenter: parent.horizontalCenter
-                shown: true
-                onActivated: ctl.overflowRequested(overflowButton)
-            }
-        }
         Item {
             visible: ctl.fit.cols >= 4
             width: ctl.slotWidth
@@ -116,6 +94,16 @@ Item {
                 trackIndex: ctl.row.index
                 trackHidden: ctl.row.trackHidden
                 hideLabel: ctl.row.hideLabel
+            }
+        }
+        Item {
+            width: ctl.slotWidth
+            height: line1.height
+            TrackHeaderOverflowButton {
+                id: overflowButton
+                anchors.horizontalCenter: parent.horizontalCenter
+                shown: true
+                onActivated: ctl.overflowRequested(overflowButton)
             }
         }
     }

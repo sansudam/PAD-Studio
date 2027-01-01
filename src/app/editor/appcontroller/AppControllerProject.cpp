@@ -422,6 +422,7 @@ namespace {
 ExportSettings exportSettingsOf(const drift::ExportOptions &o)
 {
     ExportSettings s;
+    s.targetWidth = o.targetWidth;
     s.targetHeight = o.targetHeight;
     s.fpsNum = o.fpsNum;
     s.fpsDen = o.fpsDen;
@@ -432,15 +433,28 @@ ExportSettings exportSettingsOf(const drift::ExportOptions &o)
         s.fpsNum = kMaxExportFps;
         s.fpsDen = 1;
     }
+    s.containerOverride = o.containerOverride;
     s.videoCodecId = o.videoCodecId;
     s.rateControl = o.rateControl;
     s.crf = o.crf;
     s.videoBitrateKbps = o.videoBitrateKbps;
     s.videoPreset = o.videoPreset;
+    s.includeAudio = o.includeAudio;
     s.audioCodecId = o.audioCodecId;
     s.audioBitrateKbps = o.audioBitrateKbps;
+    s.audioSampleRate = o.audioSampleRate;
+    s.audioChannels = qBound(1, o.audioChannels, 2);
     s.audioOnly = o.audioOnly;
     s.gifExport = o.gifExport;
+    s.colorMode = o.colorMode.isEmpty() ? QStringLiteral("sdr") : o.colorMode;
+    s.bitDepth = o.bitDepth;
+    s.colorSpace = o.colorSpace.isEmpty() ? QStringLiteral("bt709") : o.colorSpace;
+    s.transferFunction = o.transferFunction.isEmpty() ? QStringLiteral("bt709") : o.transferFunction;
+    s.sdrToHdr = o.sdrToHdr;
+    s.hdrPeakNits = qBound(200, o.hdrPeakNits, 4000);
+    s.hdrDiffuseWhiteNits = qBound(100, o.hdrDiffuseWhiteNits, 400);
+    s.hdrHighlightRolloff = qBound(0.0, o.hdrHighlightRolloff, 1.0);
+    s.hdrShadowLift = qBound(-0.5, o.hdrShadowLift, 0.5);
     s.metadataTitle = o.metadataTitle;
     s.metadataArtist = o.metadataArtist;
     s.metadataAlbum = o.metadataAlbum;
@@ -517,6 +531,7 @@ QList<drift::ExportVideoCodec> AppController::exportVideoCodecs() const
         item.defaultCrf = m.value(QStringLiteral("defaultCrf")).toInt();
         item.container = m.value(QStringLiteral("container")).toString();
         item.hasAlpha = m.value(QStringLiteral("hasAlpha")).toBool();
+        item.bitDepth = m.value(QStringLiteral("bitDepth"), 8).toInt();
         out.append(item);
     }
     return out;
@@ -616,18 +631,34 @@ drift::ExportOptions AppController::lastExportSettings() const
             field = settings.value(key).toBool();
     };
     takeString(QStringLiteral("scaleId"), out.scaleId);
+    takeInt(QStringLiteral("targetWidth"), out.targetWidth);
     takeInt(QStringLiteral("targetHeight"), out.targetHeight);
     takeInt(QStringLiteral("fpsNum"), out.fpsNum);
     takeInt(QStringLiteral("fpsDen"), out.fpsDen);
+    takeString(QStringLiteral("containerOverride"), out.containerOverride);
     takeString(QStringLiteral("videoCodecId"), out.videoCodecId);
     takeString(QStringLiteral("rateControl"), out.rateControl);
     takeInt(QStringLiteral("crf"), out.crf);
     takeInt(QStringLiteral("videoBitrateKbps"), out.videoBitrateKbps);
     takeString(QStringLiteral("videoPreset"), out.videoPreset);
+    takeBool(QStringLiteral("includeAudio"), out.includeAudio);
     takeString(QStringLiteral("audioCodecId"), out.audioCodecId);
     takeInt(QStringLiteral("audioBitrateKbps"), out.audioBitrateKbps);
+    takeInt(QStringLiteral("audioSampleRate"), out.audioSampleRate);
+    takeInt(QStringLiteral("audioChannels"), out.audioChannels);
     takeBool(QStringLiteral("audioOnly"), out.audioOnly);
     takeBool(QStringLiteral("gifExport"), out.gifExport);
+    takeString(QStringLiteral("colorMode"), out.colorMode);
+    takeInt(QStringLiteral("bitDepth"), out.bitDepth);
+    takeString(QStringLiteral("colorSpace"), out.colorSpace);
+    takeString(QStringLiteral("transferFunction"), out.transferFunction);
+    takeBool(QStringLiteral("sdrToHdr"), out.sdrToHdr);
+    takeInt(QStringLiteral("hdrPeakNits"), out.hdrPeakNits);
+    takeInt(QStringLiteral("hdrDiffuseWhiteNits"), out.hdrDiffuseWhiteNits);
+    if (settings.contains(QStringLiteral("hdrHighlightRolloff")))
+        out.hdrHighlightRolloff = settings.value(QStringLiteral("hdrHighlightRolloff")).toDouble();
+    if (settings.contains(QStringLiteral("hdrShadowLift")))
+        out.hdrShadowLift = settings.value(QStringLiteral("hdrShadowLift")).toDouble();
     takeBool(QStringLiteral("exportWorkAreaOnly"), out.exportWorkAreaOnly);
     takeBool(QStringLiteral("embedChapters"), out.embedChapters);
     return out;
@@ -653,18 +684,32 @@ void AppController::rememberExportChoice(const QString &outputPath, const drift:
 
     store.beginGroup(QStringLiteral("export"));
     store.setValue(QStringLiteral("scaleId"), settings.scaleId);
+    store.setValue(QStringLiteral("targetWidth"), settings.targetWidth);
     store.setValue(QStringLiteral("targetHeight"), settings.targetHeight);
     store.setValue(QStringLiteral("fpsNum"), settings.fpsNum);
     store.setValue(QStringLiteral("fpsDen"), settings.fpsDen);
+    store.setValue(QStringLiteral("containerOverride"), settings.containerOverride);
     store.setValue(QStringLiteral("videoCodecId"), settings.videoCodecId);
     store.setValue(QStringLiteral("rateControl"), settings.rateControl);
     store.setValue(QStringLiteral("crf"), settings.crf);
     store.setValue(QStringLiteral("videoBitrateKbps"), settings.videoBitrateKbps);
     store.setValue(QStringLiteral("videoPreset"), settings.videoPreset);
+    store.setValue(QStringLiteral("includeAudio"), settings.includeAudio);
     store.setValue(QStringLiteral("audioCodecId"), settings.audioCodecId);
     store.setValue(QStringLiteral("audioBitrateKbps"), settings.audioBitrateKbps);
+    store.setValue(QStringLiteral("audioSampleRate"), settings.audioSampleRate);
+    store.setValue(QStringLiteral("audioChannels"), settings.audioChannels);
     store.setValue(QStringLiteral("audioOnly"), settings.audioOnly);
     store.setValue(QStringLiteral("gifExport"), settings.gifExport);
+    store.setValue(QStringLiteral("colorMode"), settings.colorMode);
+    store.setValue(QStringLiteral("bitDepth"), settings.bitDepth);
+    store.setValue(QStringLiteral("colorSpace"), settings.colorSpace);
+    store.setValue(QStringLiteral("transferFunction"), settings.transferFunction);
+    store.setValue(QStringLiteral("sdrToHdr"), settings.sdrToHdr);
+    store.setValue(QStringLiteral("hdrPeakNits"), settings.hdrPeakNits);
+    store.setValue(QStringLiteral("hdrDiffuseWhiteNits"), settings.hdrDiffuseWhiteNits);
+    store.setValue(QStringLiteral("hdrHighlightRolloff"), settings.hdrHighlightRolloff);
+    store.setValue(QStringLiteral("hdrShadowLift"), settings.hdrShadowLift);
     store.setValue(QStringLiteral("exportWorkAreaOnly"), settings.exportWorkAreaOnly);
     store.setValue(QStringLiteral("embedChapters"), settings.embedChapters);
     store.endGroup();
@@ -691,6 +736,57 @@ QString AppController::exportDefaultSuffix(const QString &container, bool audioO
     return Exporter::defaultSuffix(container, audioOnly);
 }
 
+QVariantList AppController::exportContainerOptions() const
+{
+    return Exporter::containerOptions();
+}
+
+QVariantMap AppController::exportCheckCompatibility(const drift::ExportOptions &settings) const
+{
+    return Exporter::checkCompatibility(exportSettingsOf(settings), m_project.width(), m_project.height());
+}
+
+QString AppController::exportHdrPreviewImage(bool applyHdr, const QString &colorMode, int peakNits,
+                                             int diffuseWhiteNits, double highlightRolloff,
+                                             double shadowLift)
+{
+    if (m_exportInProgress)
+        return {};
+    const drift::TimeUs t = m_playheadUs;
+    if (m_cachedHdrPreviewSdr.isNull() || m_cachedHdrPreviewTimeUs != t) {
+        m_sceneGraph->flush();
+        const drift::Project snap = m_project.exportView(m_project.activeSequenceId()).detachedCopy();
+        FrameCompositor compositor;
+        compositor.setProject(&snap);
+        FrameCompositor::RenderOptions opts;
+        opts.previewScale = 0.35;
+        opts.exporting = false;
+        QImage frame = compositor.compositeAt(t, opts);
+        if (frame.isNull())
+            return {};
+        if (frame.width() > 640)
+            frame = frame.scaledToWidth(640, Qt::SmoothTransformation);
+        m_cachedHdrPreviewSdr = frame.convertToFormat(QImage::Format_RGBA8888);
+        m_cachedHdrPreviewTimeUs = t;
+    }
+
+    const QImage img = applyHdr
+                           ? Exporter::previewSdrToHdr(m_cachedHdrPreviewSdr, colorMode, peakNits,
+                                                       diffuseWhiteNits, highlightRolloff, shadowLift)
+                           : m_cachedHdrPreviewSdr;
+    if (img.isNull())
+        return {};
+
+    const QString cacheDir = drift::storage::dir(drift::storage::Location::CacheRoot);
+    QDir().mkpath(cacheDir);
+    const QString outPath = QDir(cacheDir).filePath(
+        applyHdr ? QStringLiteral("export_hdr_preview.png")
+                 : QStringLiteral("export_sdr_preview.png"));
+    if (!img.save(outPath, "PNG"))
+        return {};
+    return QUrl::fromLocalFile(outPath).toString();
+}
+
 double AppController::exportProgress() const
 {
     return m_exportProgress;
@@ -703,10 +799,32 @@ drift::Project AppController::exportSnapshot() const
     return m_project.exportView({});
 }
 
+void AppController::togglePauseExport()
+{
+    if (!m_exportInProgress)
+        return;
+    const bool nextPaused = (m_exportPaused.loadRelaxed() == 0);
+    {
+        QMutexLocker lock(&m_exportPauseMutex);
+        m_exportPaused.storeRelaxed(nextPaused ? 1 : 0);
+        if (!nextPaused)
+            m_exportPauseCond.wakeAll();
+    }
+    emit exportPausedChanged();
+    setLastMessage(nextPaused ? tr("Export paused") : tr("Export resumed"), QStringLiteral("info"));
+}
+
 void AppController::cancelExport()
 {
-    if (m_exportInProgress)
-        m_exportCancel.storeRelaxed(1);
+    if (m_exportInProgress) {
+        {
+            QMutexLocker lock(&m_exportPauseMutex);
+            m_exportCancel.storeRelaxed(1);
+            m_exportPaused.storeRelaxed(0);
+            m_exportPauseCond.wakeAll();
+        }
+        emit exportPausedChanged();
+    }
 }
 
 void AppController::exportProject(const QUrl &outputUrl)
@@ -913,9 +1031,12 @@ void AppController::exportWithSettings(const QUrl &outputUrl, const drift::Expor
     const QString container =
         exportSettings.gifExport
             ? QStringLiteral("gif")
-            : exportSettings.audioOnly
-                  ? Exporter::preferredAudioOnlyContainer(exportSettings.audioCodecId)
-                  : Exporter::preferredContainer(exportSettings.videoCodecId, exportSettings.audioCodecId);
+            : !exportSettings.containerOverride.isEmpty()
+                  ? exportSettings.containerOverride
+                  : exportSettings.audioOnly
+                        ? Exporter::preferredAudioOnlyContainer(exportSettings.audioCodecId)
+                        : Exporter::preferredContainer(exportSettings.videoCodecId,
+                                                       exportSettings.audioCodecId);
     const QString outputPath =
         writeTargetPath(outputUrl, Exporter::defaultSuffix(container, exportSettings.audioOnly));
     if (outputPath.isEmpty()) {
@@ -945,8 +1066,11 @@ void AppController::exportWithSettings(const QUrl &outputUrl, const drift::Expor
     setPlaying(false);
 
     m_exportCancel.storeRelaxed(0);
+    m_exportPaused.storeRelaxed(0);
     m_exportProgress = 0.0;
+    m_lastExportSummary.clear();
     emit exportProgressChanged();
+    emit exportPausedChanged();
     m_exportInProgress = true;
     m_exportByAgent = m_exportRequestedByAgent;
     m_exportAudioOnly = exportSettings.audioOnly && !exportSettings.gifExport;
@@ -978,6 +1102,14 @@ void AppController::exportWithSettings(const QUrl &outputUrl, const drift::Expor
                     emit exportProgressChanged();
                 },
                 Qt::QueuedConnection);
+            // Block cleanly between frames while paused; wakes immediately on Resume or Cancel.
+            {
+                QMutexLocker lock(&m_exportPauseMutex);
+                while (m_exportPaused.loadRelaxed() != 0 && m_exportCancel.loadRelaxed() == 0
+                       && !Exporter::BackgroundHold::cancelRequested()) {
+                    m_exportPauseCond.wait(&m_exportPauseMutex, 250);
+                }
+            }
             // Either route into the same stop: the in-app Cancel button sets m_exportCancel, the
             // notification's action sets the service flag.
             return m_exportCancel.loadRelaxed() == 0 && !Exporter::BackgroundHold::cancelRequested();
@@ -1034,19 +1166,56 @@ void AppController::exportWithSettings(const QUrl &outputUrl, const drift::Expor
         // What was rendered, by the rule the export itself used: hidden tracks (review tracks among
         // them) and audio the mixer drops don't stretch it, and an explicit range is honoured.
         const double durationSeconds = drift::usToSeconds(renderedDurationUs(snapshot, exportSettings));
+        const QSize outSize = (exportSettings.targetWidth > 0 && exportSettings.targetHeight > 0)
+                                  ? QSize(exportSettings.targetWidth & ~1, exportSettings.targetHeight & ~1)
+                                  : Exporter::scaledSize(snapshot.width(), snapshot.height(),
+                                                         exportSettings.targetHeight);
+        const double outFps = (exportSettings.fpsNum > 0 && exportSettings.fpsDen > 0)
+                                  ? double(exportSettings.fpsNum) / double(exportSettings.fpsDen)
+                                  : double(snapshot.fps());
 
         QMetaObject::invokeMethod(
             this,
-            [this, ok, error, outputUrl, sizeBytes, thumbnail, durationSeconds]() {
+            [this, ok, error, outputUrl, sizeBytes, thumbnail, durationSeconds, exportSettings,
+             outSize, outFps]() {
                 m_exportInProgress = false;
+                m_exportPaused.storeRelaxed(0);
                 m_exportProgress = ok ? 1.0 : 0.0;
-                if (ok)
+                if (ok) {
                     recordExport(outputUrl, durationSeconds, sizeBytes, thumbnail);
+                    const QString displayName = exportDisplayName(outputUrl);
+                    const QVariantMap vm = Exporter::videoCodecById(exportSettings.videoCodecId);
+                    const QString codecLabel = exportSettings.gifExport
+                                                   ? QStringLiteral("GIF")
+                                                   : exportSettings.audioOnly
+                                                         ? exportSettings.audioCodecId.toUpper()
+                                                         : vm.value(QStringLiteral("label"),
+                                                                    exportSettings.videoCodecId)
+                                                               .toString();
+                    m_lastExportSummary = QVariantMap{
+                        {QStringLiteral("name"), displayName},
+                        {QStringLiteral("location"),
+                         outputUrl.isLocalFile() ? outputUrl.toLocalFile() : outputUrl.toString()},
+                        {QStringLiteral("resolution"),
+                         exportSettings.audioOnly
+                             ? QStringLiteral("Audio only")
+                             : QStringLiteral("%1×%2").arg(outSize.width()).arg(outSize.height())},
+                        {QStringLiteral("fps"),
+                         exportSettings.audioOnly ? QString()
+                                                  : QStringLiteral("%1 fps").arg(outFps, 0, 'g', 5)},
+                        {QStringLiteral("codec"), codecLabel},
+                        {QStringLiteral("colorMode"),
+                         exportSettings.audioOnly ? QString() : exportSettings.colorMode.toUpper()},
+                        {QStringLiteral("durationSeconds"), durationSeconds},
+                        {QStringLiteral("sizeBytes"), sizeBytes},
+                    };
+                }
                 m_lastExportUrl = ok ? outputUrl : QUrl();
 #ifdef Q_OS_ANDROID
                 m_lastExportName = ok ? exportDisplayName(outputUrl) : QString();
                 emit canShareExportChanged();
 #endif
+                emit exportPausedChanged();
                 emit exportProgressChanged();
                 emit exportInProgressChanged();
                 const bool cancelled = error == QLatin1String("Export cancelled")
@@ -1058,6 +1227,174 @@ void AppController::exportWithSettings(const QUrl &outputUrl, const drift::Expor
                                   : error.isEmpty() ? tr("Export failed") : error,
                                severity);
                 emit exportFinished(ok);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void AppController::exportTimelinesBatch(const QStringList &sequenceIds,
+                                         const drift::ExportOptions &baseSettings)
+{
+    if (sequenceIds.isEmpty())
+        return;
+    if (m_exportInProgress || m_imageExportInProgress) {
+        setLastMessage(tr("Export already in progress"), QStringLiteral("warning"));
+        return;
+    }
+
+    struct BatchItem {
+        QString sequenceId;
+        QString name;
+        drift::Project snapshot;
+        ExportSettings settings;
+        QString outputPath;
+    };
+
+    ExportSettings base = exportSettingsOf(baseSettings);
+    const QString container =
+        !base.containerOverride.isEmpty()
+            ? base.containerOverride
+            : base.audioOnly
+                  ? Exporter::preferredAudioOnlyContainer(base.audioCodecId)
+                  : Exporter::preferredContainer(base.videoCodecId, base.audioCodecId);
+    const QString suffix = Exporter::defaultSuffix(container, base.audioOnly);
+    const QString baseStem = !m_project.name().trimmed().isEmpty()
+                                 ? m_project.name().trimmed()
+                                 : QStringLiteral("drift_export");
+    QString outDir;
+#ifdef Q_OS_ANDROID
+    outDir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)
+             + QStringLiteral("/Drift");
+#else
+    outDir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    if (outDir.isEmpty())
+        outDir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+#endif
+    QDir().mkpath(outDir);
+
+    auto sanitize = [](const QString &in) {
+        QString out;
+        out.reserve(in.size());
+        for (const QChar ch : in) {
+            if (ch.isLetterOrNumber() || ch == QLatin1Char('.') || ch == QLatin1Char('_') || ch == QLatin1Char('-'))
+                out.append(ch);
+            else
+                out.append(QLatin1Char('_'));
+        }
+        return out.trimmed().isEmpty() ? QStringLiteral("timeline") : out;
+    };
+
+    QList<BatchItem> items;
+    for (const QString &seqId : sequenceIds) {
+        if (!m_project.hasSequence(seqId))
+            continue;
+        QString label = seqId.isEmpty() ? tr("Master") : seqId;
+        if (!seqId.isEmpty()) {
+            for (const drift::MediaAsset &asset : m_project.assets()) {
+                if (asset.kind == drift::MediaKind::Composite && asset.sequenceId == seqId) {
+                    label = asset.name;
+                    break;
+                }
+            }
+        }
+        drift::Project snap = m_project.exportView(seqId).detachedCopy();
+        ExportSettings itemSettings = base;
+        // Preserve each timeline's native aspect ratio/resolution!
+        itemSettings.targetWidth = snap.width();
+        itemSettings.targetHeight = snap.height();
+        itemSettings.startUs = 0;
+        itemSettings.endUs = m_project.sequenceDurationUs(seqId);
+        const QString ar = QStringLiteral("%1x%2").arg(snap.width()).arg(snap.height());
+        const QString filePath = outDir + QLatin1Char('/')
+                                 + sanitize(baseStem) + QLatin1Char('_')
+                                 + sanitize(label) + QLatin1Char('_')
+                                 + ar + QLatin1Char('.') + suffix;
+        items.append({seqId, label, std::move(snap), std::move(itemSettings), filePath});
+    }
+    if (items.isEmpty()) {
+        setLastMessage(tr("No valid timelines selected for export"), QStringLiteral("error"));
+        emit exportFinished(false);
+        return;
+    }
+
+    setPlaying(false);
+    m_exportCancel.storeRelaxed(0);
+    m_exportPaused.storeRelaxed(0);
+    m_lastExportSummary.clear();
+    m_exportProgress = 0.0;
+    m_exportInProgress = true;
+    emit exportProgressChanged();
+    emit exportInProgressChanged();
+    setLastMessage(tr("Exporting %n timeline(s)…", "", items.size()));
+
+    const int count = items.size();
+    m_exportFuture = QtConcurrent::run([this, items = std::move(items), count]() mutable {
+        Exporter::BackgroundHold hold(QStringLiteral("Multi-timeline export"), /*cancellable=*/true);
+        QStringList exportedPaths;
+        QString lastError;
+        bool allOk = true;
+        for (int i = 0; i < count; ++i) {
+            if (m_exportCancel.loadRelaxed() != 0 || Exporter::BackgroundHold::cancelRequested()) {
+                allOk = false;
+                break;
+            }
+            BatchItem &item = items[i];
+            QMetaObject::invokeMethod(
+                this,
+                [this, i, count, name = item.name, w = item.snapshot.width(), h = item.snapshot.height()]() {
+                    setLastMessage(tr("Exporting %1/%2: %3 (%4×%5)…")
+                                       .arg(i + 1).arg(count).arg(name).arg(w).arg(h));
+                },
+                Qt::QueuedConnection);
+            const auto report = [this, i, count](double fraction) {
+                {
+                    QMutexLocker lock(&m_exportPauseMutex);
+                    while (m_exportPaused.loadRelaxed() != 0 && m_exportCancel.loadRelaxed() == 0
+                           && !Exporter::BackgroundHold::cancelRequested()) {
+                        m_exportPauseCond.wait(&m_exportPauseMutex, 250);
+                    }
+                }
+                const double overall = (static_cast<double>(i) + fraction) / static_cast<double>(count);
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, overall]() {
+                        m_exportProgress = overall;
+                        emit exportProgressChanged();
+                    },
+                    Qt::QueuedConnection);
+                return m_exportCancel.loadRelaxed() == 0 && !Exporter::BackgroundHold::cancelRequested();
+            };
+            const auto result = Exporter::run(item.snapshot, item.settings, item.outputPath, report);
+            if (result.has_value()) {
+                exportedPaths.append(item.outputPath);
+            } else {
+                allOk = false;
+                lastError = result.error();
+                break;
+            }
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, allOk, lastError, exportedPaths, count]() {
+                m_exportInProgress = false;
+                m_exportPaused.storeRelaxed(0);
+                m_exportProgress = allOk ? 1.0 : 0.0;
+                if (allOk && !exportedPaths.isEmpty()) {
+                    const QString folder = QFileInfo(exportedPaths.first()).absolutePath();
+                    setLastMessage(tr("Exported %n timeline(s) to %1", "", count).arg(folder),
+                                   QStringLiteral("success"));
+                    m_lastExportSummary = QVariantMap{
+                        {QStringLiteral("name"), tr("%n timeline(s)", "", exportedPaths.size())},
+                        {QStringLiteral("location"), folder},
+                        {QStringLiteral("resolution"), tr("Per-timeline")},
+                    };
+                } else {
+                    setLastMessage(lastError.isEmpty() ? tr("Batch export cancelled") : lastError,
+                                   QStringLiteral("error"));
+                }
+                emit exportProgressChanged();
+                emit exportInProgressChanged();
+                emit exportFinished(allOk);
             },
             Qt::QueuedConnection);
     });

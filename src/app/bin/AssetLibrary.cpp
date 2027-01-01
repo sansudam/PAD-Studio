@@ -24,6 +24,7 @@
 #ifdef Q_OS_ANDROID
 #include <QCryptographicHash>
 #include <QStandardPaths>
+#include <unistd.h>
 #endif
 
 #include <QDateTime>
@@ -89,7 +90,8 @@ int naturalCompare(const QString &a, const QString &b)
 
 #ifdef Q_OS_ANDROID
 
-constexpr qint64 kImportChunkBytes = 1024 * 1024;
+constexpr qint64 kImportKeyBytes = 1024 * 1024;
+constexpr qint64 kImportChunkBytes = 4 * 1024 * 1024;
 
 // `name` with ` (n)` before its extension, for the rare case where two documents want the same
 // copy. Matches how the platform's own file managers number a duplicate, so the bin row reads
@@ -104,13 +106,21 @@ QString numberedImportFileName(const QString &name, int n)
         .arg(suffix.isEmpty() ? QString() : QLatin1Char('.') + suffix);
 }
 
-// FFmpeg and the rest of the media pipeline need real filesystem paths. On Android the SAF
-// picker returns content:// URIs; Qt can read them via QFile, but avformat cannot. Copy into
-// app storage once so the rest of the import pipeline stays path-based.
+// FFmpeg and the rest of the media pipeline need real filesystem paths. First try resolving
+// the Android content:// URI directly to a readable local path (instant, zero bytes copied,
+// zero wasted storage). Only fall back to copying into app storage for cloud/virtual URIs
+// or when direct read permission was denied — accelerated with 4 MiB chunks.
 QString materializeImportUrl(const QUrl &url)
 {
     if (!AndroidUri::isContentUri(url))
         return {};
+
+    // Fast path: direct filesystem access for Gallery / DJI / Downloads / local videos!
+    const QString directPath = AndroidUri::resolveReadableLocalPath(url);
+    if (!directPath.isEmpty()) {
+        AndroidUri::takePersistableReadPermission(url);
+        return directPath;
+    }
 
     const QString uri = url.toString(QUrl::FullyEncoded);
     std::unique_ptr<QFile> src = AndroidUri::openForRead(url);
@@ -123,10 +133,8 @@ QString materializeImportUrl(const QUrl &url)
     // worthless if anything ever needs to re-read it after this session.
     AndroidUri::takePersistableReadPermission(url);
 
-    // The same file picked through Photos, Files and a cloud provider arrives as three unrelated
-    // URIs, so the URI cannot key the copy: the head of the stream and its length can, and the
-    // head is a chunk of the copy that is about to happen anyway.
-    const QByteArray head = src->read(kImportChunkBytes);
+    // Key stays strictly on the first 1 MiB + size so existing cached imports are reused.
+    const QByteArray head = src->read(kImportKeyBytes);
     if (head.isEmpty() && src->error() != QFile::NoError) {
         qWarning("import: read failed for %s (%s)", qPrintable(uri), qPrintable(src->errorString()));
         return {};
@@ -136,18 +144,11 @@ QString materializeImportUrl(const QUrl &url)
     key.addData(head);
     key.addData(QByteArray::number(sourceSize));
 
-    // One directory per file so the copy can keep the document's real name — the bin, the clip
-    // labels and the export default all show it, and provisionalKind reads the kind off its suffix.
     const QString destDir = drift::storage::dir(drift::storage::Location::Imports) + QLatin1Char('/')
                             + QString::fromLatin1(key.result().left(8).toHex());
     const QString fileName =
         AssetLibrary::sanitizedImportFileName(AndroidUri::displayName(url));
     const QString destPath = destDir + QLatin1Char('/') + fileName;
-    // A copy already under this name in a directory keyed on the document's own bytes is that
-    // same document, picked again — which is exactly what the content key is for. That only
-    // holds while the provider reported a length: plenty report none, and then the key is the
-    // first megabyte alone, which two different documents can share. Those fall through to the
-    // copy and are told apart by their finished size below.
     if (sourceSize > 0 && QFileInfo::exists(destPath))
         return destPath;
 
@@ -165,28 +166,66 @@ QString materializeImportUrl(const QUrl &url)
         return {};
     }
 
-    QByteArray chunk = head;
-    while (!chunk.isEmpty()) {
-        if (dst.write(chunk) != chunk.size()) {
-            qWarning("import: write failed for %s (%s)", qPrintable(partPath),
-                     qPrintable(dst.errorString()));
-            dst.remove();
-            return {};
-        }
-        chunk = src->read(kImportChunkBytes);
-        if (chunk.isEmpty() && src->error() != QFile::NoError) {
-            qWarning("import: read failed for %s (%s)", qPrintable(uri),
-                     qPrintable(src->errorString()));
-            dst.remove();
-            return {};
+    if (dst.write(head) != head.size()) {
+        qWarning("import: write failed for %s (%s)", qPrintable(partPath),
+                 qPrintable(dst.errorString()));
+        dst.remove();
+        return {};
+    }
+
+    // Pre-allocate destination space when size is known to reduce fragmentation & speed writes.
+    if (sourceSize > head.size())
+        dst.resize(sourceSize);
+    dst.seek(head.size());
+    dst.flush();
+
+    const int srcFd = src->handle();
+    const int dstFd = dst.handle();
+    bool copiedFast = false;
+    if (srcFd >= 0 && dstFd >= 0) {
+        // Sync POSIX offset with QFile's read/write position after the 1 MiB header.
+        const qint64 srcPos = src->pos();
+        if (::lseek(srcFd, srcPos, SEEK_SET) >= 0 && ::lseek(dstFd, head.size(), SEEK_SET) >= 0) {
+            const qint64 copied = AndroidUri::copyFdFast(srcFd, dstFd);
+            if (copied < 0) {
+                qWarning("import: fast copy failed for %s", qPrintable(uri));
+                dst.remove();
+                return {};
+            }
+            const qint64 totalWritten = head.size() + copied;
+            if (totalWritten != dst.size())
+                dst.resize(totalWritten);
+            copiedFast = true;
         }
     }
 
+    if (!copiedFast) {
+        QByteArray chunk;
+        chunk.resize(kImportChunkBytes);
+        while (true) {
+            const qint64 nRead = src->read(chunk.data(), kImportChunkBytes);
+            if (nRead < 0) {
+                qWarning("import: read failed for %s (%s)", qPrintable(uri),
+                         qPrintable(src->errorString()));
+                dst.remove();
+                return {};
+            }
+            if (nRead == 0)
+                break;
+            if (dst.write(chunk.constData(), nRead) != nRead) {
+                qWarning("import: write failed for %s (%s)", qPrintable(partPath),
+                         qPrintable(dst.errorString()));
+                dst.remove();
+                return {};
+            }
+        }
+        // Truncate back to actual written bytes if provider misreported size.
+        const qint64 written = dst.pos();
+        if (written != dst.size())
+            dst.resize(written);
+    }
     dst.close();
 
-    // Nothing was reused above unless the length said so, so anything sitting on the name now is
-    // either the same document (same size, same first megabyte — reuse it and drop the copy) or a
-    // different one the weak key collided with, which gets a number rather than being overwritten.
     QString finalPath = destPath;
     for (int attempt = 2; QFileInfo::exists(finalPath); ++attempt) {
         if (QFileInfo(finalPath).size() == QFileInfo(partPath).size()) {
@@ -1114,12 +1153,30 @@ void AssetLibrary::startThumbJob(const QString &assetId)
         const QString kindString = drift::mediaKindToString(kind);
         QString thumb;
         QString strip;
-        if (needThumb)
+        if (needThumb) {
             thumb = MediaThumbnail::generate(path, kindString, rotationOverride, trimInUs);
+            if (!thumb.isEmpty() && kind != drift::MediaKind::Video)
+                strip = thumb;
+            // For videos, push the cover thumbnail right away so the Media Library card lights
+            // up immediately without waiting for the multi-frame filmstrip decode.
+            if (needStrip && !thumb.isEmpty()) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, assetId, path, thumb]() {
+                        if (!m_project)
+                            return;
+                        drift::MediaAsset *asset = m_project->asset(assetId);
+                        if (!asset || asset->path != path || asset->thumbnailPath == thumb)
+                            return;
+                        asset->thumbnailPath = thumb;
+                        emitAssetRowChanged(indexOfId(assetId), {ThumbnailPathRole});
+                        emit assetMetadataChanged(assetId);
+                    },
+                    Qt::QueuedConnection);
+            }
+        }
         if (needStrip)
             strip = MediaThumbnail::generateFilmstrip(path, kindString, rotationOverride);
-        else if (!thumb.isEmpty() && kind != drift::MediaKind::Video)
-            strip = thumb;
 
         QMetaObject::invokeMethod(
             this,
@@ -2721,27 +2778,28 @@ bool AssetLibrary::importUrlsAsync(const QList<QUrl> &urls, const QStringList &s
     const int total = urls.size();
     auto *watcher = new QFutureWatcher<Materialized>(this);
     connect(watcher, &QFutureWatcher<Materialized>::finished, this,
-            [this, watcher, destinationFolderId, sequencePaths]() {
+            [this, watcher, destinationFolderId, sequencePaths, total]() {
         watcher->deleteLater();
         Materialized result = watcher->result();
         result.paths.append(sequencePaths);
 
         // The rows have to exist before importFinished lands: AndroidHome walks countBefore..count
         // and turns every new asset into a clip the moment it sees the signal.
-        importFiles(result.paths, result.sourceUris, destinationFolderId);
+        if (total <= 1)
+            importFiles(result.paths, result.sourceUris, destinationFolderId);
+        else if (!sequencePaths.isEmpty())
+            importFiles(sequencePaths, {}, destinationFolderId);
 
         m_importing = false;
         emit importingChanged();
         emit importFinished(result.paths.size(), result.failed);
     });
 
-    watcher->setFuture(QtConcurrent::run([this, urls, total]() {
+    watcher->setFuture(QtConcurrent::run([this, urls, total, destinationFolderId]() {
         Materialized out;
         out.paths.reserve(total);
         for (int i = 0; i < total; ++i) {
             const QUrl &url = urls.at(i);
-            // Reported before the copy, not after, so the name on screen is the file being worked
-            // on rather than the one that just finished.
             const QString label = importLabel(url);
             QMetaObject::invokeMethod(
                 this, [this, i, total, label]() { emit importProgress(i, total, label); },
@@ -2754,8 +2812,21 @@ bool AssetLibrary::importUrlsAsync(const QList<QUrl> &urls, const QStringList &s
                 continue;
             }
             out.paths.append(path);
-            if (!sourceUri.isEmpty())
-                out.sourceUris.insert(QFileInfo(path).absoluteFilePath(), sourceUri);
+            QHash<QString, QString> oneUri;
+            if (!sourceUri.isEmpty()) {
+                const QString abs = QFileInfo(path).absoluteFilePath();
+                out.sourceUris.insert(abs, sourceUri);
+                oneUri.insert(abs, sourceUri);
+            }
+            // Surface multi-file imports progressively when importing >1 video.
+            if (total > 1) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, path, oneUri, destinationFolderId]() {
+                        importFiles({path}, oneUri, destinationFolderId);
+                    },
+                    Qt::QueuedConnection);
+            }
         }
         return out;
     }));

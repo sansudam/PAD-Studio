@@ -74,6 +74,10 @@ class PreferencesController : public QObject
     Q_PROPERTY(bool reopenLastProject READ reopenLastProject WRITE setReopenLastProject NOTIFY reopenLastProjectChanged FINAL)
     // Ctrl+K offers "Ask" rows that run a typed sentence as an editing command. QSettings("commandBar/enabled").
     Q_PROPERTY(bool showRailLabels READ showRailLabels WRITE setShowRailLabels NOTIFY showRailLabelsChanged FINAL)
+    // Top-right docked DaVinci-style Inspector visibility. QSettings("ui/inspectorVisible").
+    Q_PROPERTY(bool inspectorVisible READ inspectorVisible WRITE setInspectorVisible NOTIFY inspectorVisibleChanged FINAL)
+    // Android sticky immersive fullscreen mode (hides status/nav bars; swipe to reveal). QSettings("ui/immersiveFullscreen").
+    Q_PROPERTY(bool immersiveFullscreen READ immersiveFullscreen WRITE setImmersiveFullscreen NOTIFY immersiveFullscreenChanged FINAL)
     // Personalisation. whatYouMake is "" (not chosen), "youtube", "shorts", "films", "podcasts" or
     // "tutorials". experienceLevel is "first", "some" (default) or "pro". agenticUse is "none",
     // "some" (default) or "lots". Changing the last two rewrites hiddenWorkspaces; the user can
@@ -244,6 +248,10 @@ public:
     void setReopenLastProject(bool enabled);
     bool showRailLabels() const { return m_showRailLabels; }
     void setShowRailLabels(bool enabled);
+    bool inspectorVisible() const { return m_inspectorVisible; }
+    void setInspectorVisible(bool visible);
+    bool immersiveFullscreen() const { return m_immersiveFullscreen; }
+    void setImmersiveFullscreen(bool enabled);
     // Dismissed inline tips and suggestions live under QSettings "tips/<id>".
     Q_INVOKABLE bool tipDismissed(const QString &id) const;
     Q_INVOKABLE void dismissTip(const QString &id);
@@ -430,6 +438,8 @@ signals:
     void timelineToolbarLayoutChanged();
     void reopenLastProjectChanged();
     void showRailLabelsChanged();
+    void inspectorVisibleChanged();
+    void immersiveFullscreenChanged();
     void whatYouMakeChanged();
     void experienceLevelChanged();
     void agenticUseChanged();
@@ -486,6 +496,8 @@ private:
     bool m_reopenLastProject = false;
     bool m_commandBarEnabled = true;
     bool m_showRailLabels = true;
+    bool m_inspectorVisible = true;
+    bool m_immersiveFullscreen = true;
     bool m_showTips = true;
     QString m_whatYouMake;
     QString m_experienceLevel = QStringLiteral("some");

@@ -22,8 +22,8 @@ QtObject {
         "select": { glyph: Theme.icons.mousePointer, label: qsTr("Select"), shortcut: "selectTool",
                     body: qsTr("Click, drag and trim clips as normal. Switch back here after using Cut."),
                     illustration: illToolSelect },
-        "cut": { glyph: Theme.icons.scissors, label: qsTr("Cut mode"), shortcut: "bladeTool",
-                    body: qsTr("Click a clip to split it there. Fast for chopping out the parts you do not need."),
+        "cut": { glyph: Theme.icons.scissors, label: qsTr("Split at playhead"), shortcut: "bladeTool",
+                    body: qsTr("Instantly splits the clip under the playhead right where the cursor sits."),
                     illustration: illToolCut },
         "slip": { glyph: Theme.icons.moveHorizontal, label: qsTr("Slip"), shortcut: "slipTool",
                   body: qsTr("Drag a clip to change which part of its media it shows, without moving it or changing its length.") },
@@ -92,8 +92,9 @@ QtObject {
     })
 
     readonly property var defaultToolbarItems: [
-        "select", "cut", "slip", "deleteLeft", "deleteRight", "separator", "undo", "redo", "delete", "separator",
-        "separateAudio", "unlink", "link", "separator", "saveFrame", "copyFrame"
+        "select", "cut", "delete", "separator", "undo", "redo", "separator",
+        "unlink", "link", "separateAudio", "separator",
+        "slip", "deleteLeft", "deleteRight", "separator", "saveFrame", "copyFrame"
     ]
     readonly property var defaultMenuItems: [
         "trimStart", "trimEnd", "separator", "copy", "paste", "duplicate", "separator",

@@ -22,11 +22,13 @@ Rectangle {
     signal propertiesRequested()
     signal healthRequested()
 
+    property bool compact: false
+    readonly property real maxWidth: compact ? 170 : 260
     readonly property bool open: recentPopupLoader.shown
     readonly property bool saved: !EditorState.projectFile.hasUnsavedChanges
 
     // Cap width so a long name does not shove the right-side actions.
-    width: Math.min(projectsRow.implicitWidth + Theme.spacingXl * 2, 260)
+    width: Math.min(projectsRow.implicitWidth + Theme.spacingXl * 2, maxWidth)
     height: 32
     radius: Theme.c.editorHeaderProjectsButton.radius
     color: projectsArea.containsMouse || open ? Theme.c.editorHeaderProjectsButton.backgroundHover
@@ -61,7 +63,7 @@ Rectangle {
 
         Text {
             // Cap against the pill's max width (dot + gaps + chevron + padding).
-            readonly property real maxTextWidth: 260 - Theme.spacingXl * 2
+            readonly property real maxTextWidth: projectsButton.maxWidth - Theme.spacingXl * 2
                                                  - 8 - Theme.iconSizeSm
                                                  - Theme.spacingMd * 2
             width: Math.min(implicitWidth, maxTextWidth)

@@ -399,12 +399,12 @@ void ProjectFileController::reportMissingCatalogEntries()
 }
 int ProjectFileController::projectWidth() const
 {
-    return m_app->m_project.width();
+    return m_app->m_project.activeWidth();
 }
 
 int ProjectFileController::projectHeight() const
 {
-    return m_app->m_project.height();
+    return m_app->m_project.activeHeight();
 }
 
 int ProjectFileController::projectFps() const

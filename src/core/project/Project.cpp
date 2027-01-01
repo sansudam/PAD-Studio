@@ -597,13 +597,90 @@ bool Project::activateSequence(const QString &id)
         return true;
     if (!id.isEmpty() && !m_sequences.contains(id))
         return false;
+    // Save outgoing tracks and remember Master's canvas resolution when leaving "".
+    if (m_activeSequenceId.isEmpty()) {
+        m_rootWidth = m_width;
+        m_rootHeight = m_height;
+    }
     TrackList &from = m_activeSequenceId.isEmpty() ? m_rootTracks : m_sequences[m_activeSequenceId].tracks;
     from.swap(m_tracks);
     TrackList &to = id.isEmpty() ? m_rootTracks : m_sequences[id].tracks;
     m_tracks.swap(to);
     to.clear();
     m_activeSequenceId = id;
+    if (id.isEmpty()) {
+        if (m_rootWidth > 0 && m_rootHeight > 0) {
+            m_width = m_rootWidth;
+            m_height = m_rootHeight;
+        }
+        m_rootWidth = 0;
+        m_rootHeight = 0;
+    } else {
+        const Sequence &target = m_sequences[id];
+        if (target.width > 0 && target.height > 0) {
+            m_width = target.width;
+            m_height = target.height;
+        } else if (m_rootWidth > 0 && m_rootHeight > 0) {
+            m_width = m_rootWidth;
+            m_height = m_rootHeight;
+        }
+    }
     return true;
+}
+
+Sequence *Project::sequence(const QString &id)
+{
+    if (id.isEmpty())
+        return nullptr;
+    const auto it = m_sequences.find(id);
+    return it == m_sequences.end() ? nullptr : &it.value();
+}
+
+const Sequence *Project::sequence(const QString &id) const
+{
+    if (id.isEmpty())
+        return nullptr;
+    const auto it = m_sequences.constFind(id);
+    return it == m_sequences.constEnd() ? nullptr : &it.value();
+}
+
+int Project::sequenceWidth(const QString &id) const
+{
+    if (const Sequence *seq = sequence(id); seq && seq->width > 0)
+        return seq->width;
+    return masterWidth();
+}
+
+int Project::sequenceHeight(const QString &id) const
+{
+    if (const Sequence *seq = sequence(id); seq && seq->height > 0)
+        return seq->height;
+    return masterHeight();
+}
+
+void Project::setSequenceResolution(const QString &id, int width, int height)
+{
+    const int w = qMax(0, width);
+    const int h = qMax(0, height);
+    if (Sequence *seq = sequence(id)) {
+        seq->width = w;
+        seq->height = h;
+    }
+    if (id == m_activeSequenceId) {
+        if (w > 0 && h > 0) {
+            m_width = w;
+            m_height = h;
+        } else if (!id.isEmpty() && m_rootWidth > 0 && m_rootHeight > 0) {
+            m_width = m_rootWidth;
+            m_height = m_rootHeight;
+        }
+    }
+}
+
+void Project::setSequenceLinked(const QString &id, bool linked)
+{
+    if (Sequence *seq = sequence(id))
+        seq->linkedToMaster = linked;
 }
 
 Project Project::sequenceView(const QString &id) const
@@ -762,6 +839,11 @@ Project Project::detachedCopy() const
         sequence.tracks.detach();
         for (Track &track : sequence.tracks)
             detachTrack(track);
+        sequence.syncedMasterClipIds.detach();
+        sequence.localFramingClipIds.detach();
+        sequence.locallyModifiedClipIds.detach();
+        sequence.localAddedClipIds.detach();
+        sequence.localDeletedClipIds.detach();
     }
     out.m_openSequenceTabs.detach();
     out.m_bookmarks.detach();
@@ -1588,8 +1670,8 @@ ProjectDoc Project::toDoc(bool includeTranscripts) const
     doc.createdAt = m_createdAt;
     doc.modifiedAt = m_modifiedAt;
     doc.fps = m_fps;
-    doc.width = m_width;
-    doc.height = m_height;
+    doc.width = masterWidth();
+    doc.height = masterHeight();
     doc.sampleRate = m_sampleRate;
     doc.background = m_background;
     doc.bookmarks = m_bookmarks;
@@ -1607,7 +1689,7 @@ ProjectDoc Project::toDoc(bool includeTranscripts) const
     QStringList sequenceIds = m_sequences.keys();
     sequenceIds.sort();
     for (const QString &id : sequenceIds) {
-        Sequence sequence;
+        Sequence sequence = m_sequences.value(id);
         sequence.id = id;
         sequence.tracks = tracksOf(sequenceTracks(id));
         doc.sequences.append(std::move(sequence));

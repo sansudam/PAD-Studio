@@ -2188,8 +2188,11 @@ int audioTrackInsertIndexForVideoTrack(const drift::Project &project,
         if (ownerOrdinal < 0)
             return t;
 
-        // Insert before the first companion belonging to a lower video track.
-        if (ownerOrdinal > sourceOrdinal)
+        // Mirrored NLE stack (V3, V2, V1 | A1, A2, A3):
+        // lower-index video tracks (higher visual layers, smaller ordinal) get
+        // audio tracks further down; base video tracks (larger ordinal) stay
+        // closest to the V1/A1 seam.
+        if (ownerOrdinal < sourceOrdinal)
             return t;
     }
 
@@ -2197,7 +2200,7 @@ int audioTrackInsertIndexForVideoTrack(const drift::Project &project,
     if (firstAudioTrack < 0)
         return qBound(0, lastVideoTrack + 1, project.tracks().size());
 
-    // All existing companion tracks belong to videos above this one.
+    // All existing companion tracks belong to lower video tracks (closer to V1).
     return lastAudioTrack + 1;
 }
 
@@ -2250,6 +2253,86 @@ bool detachEmbeddedAudioFromVideo(drift::Project &project,
 
     migrateAudioEffectsToCompanion(project, videoClipId, audioClip.id);
 
+    return true;
+}
+
+bool attachLinkedAudioCompanion(drift::Project &project,
+                                AssetLibrary *library,
+                                int videoTrackIndex,
+                                int videoClipIndex)
+{
+    if (videoTrackIndex < 0
+        || videoTrackIndex >= project.tracks().size())
+        return false;
+
+    if (videoClipIndex < 0
+        || videoClipIndex >= project.tracks().at(videoTrackIndex).clips.size())
+        return false;
+
+    drift::Clip &videoClip =
+        project.tracks()[videoTrackIndex].clips[videoClipIndex];
+
+    if (videoClip.type != drift::ClipType::Video
+        || !clipHasEmbeddedAudio(project, library, videoClip))
+        return false;
+
+    const QString linkId =
+        videoClip.linkId.isEmpty()
+            ? QUuid::createUuid().toString(QUuid::WithoutBraces)
+            : videoClip.linkId;
+
+    videoClip.linkId = linkId;
+    videoClip.suppressEmbeddedAudio = true;
+
+    const drift::Clip audioClip =
+        makeAudioCompanionFromVideo(
+            videoClip,
+            linkId,
+            videoClip.audioStreamIndex);
+    const QString videoClipId = videoClip.id;
+    const drift::TimeUs aStart = audioClip.timelineStart;
+    const drift::TimeUs aEnd = audioClip.timelineStart + audioClip.timelineDuration;
+    const int sourceOrdinal = videoTrackOrdinal(project, videoTrackIndex);
+
+    // Only reuse an existing unlocked Audio track that already mirrors this exact
+    // video track (so Video 1 -> Audio 1, Video 2 -> Audio 2, Video 3 -> Audio 3).
+    auto trackCanAccept = [&](int t) {
+        if (t < 0 || t >= project.tracks().size())
+            return false;
+        const drift::Track &candidate = project.tracks().at(t);
+        if (candidate.type != drift::TrackType::Audio || candidate.locked)
+            return false;
+        if (ownerVideoOrdinalForAudioTrack(project, t) != sourceOrdinal)
+            return false;
+        for (const drift::Clip &existing : candidate.clips) {
+            const drift::TimeUs eStart = existing.timelineStart;
+            const drift::TimeUs eEnd = existing.timelineStart + existing.timelineDuration;
+            if (eStart < aEnd && eEnd > aStart)
+                return false;
+        }
+        return true;
+    };
+
+    int targetAudioTrack = -1;
+    for (int t = 0; t < project.tracks().size(); ++t) {
+        if (trackCanAccept(t)) {
+            targetAudioTrack = t;
+            break;
+        }
+    }
+
+    if (targetAudioTrack >= 0) {
+        project.tracks()[targetAudioTrack].clips.append(audioClip);
+    } else {
+        const int insertAt =
+            audioTrackInsertIndexForVideoTrack(project, videoTrackIndex);
+        drift::Track audioTrack;
+        audioTrack.type = drift::TrackType::Audio;
+        audioTrack.clips.append(audioClip);
+        project.tracks().insert(insertAt, audioTrack);
+    }
+
+    migrateAudioEffectsToCompanion(project, videoClipId, audioClip.id);
     return true;
 }
 

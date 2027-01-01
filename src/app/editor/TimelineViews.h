@@ -124,6 +124,7 @@ struct TrackView
     Q_PROPERTY(QString adjustmentScope MEMBER adjustmentScope FINAL)
     Q_PROPERTY(QString parentTrackId MEMBER parentTrackId FINAL)
     Q_PROPERTY(bool isAdjustmentLane MEMBER isAdjustmentLane FINAL)
+    Q_PROPERTY(bool showAsRow MEMBER showAsRow FINAL)
     Q_PROPERTY(QString adjustmentKind MEMBER adjustmentKind FINAL)
     Q_PROPERTY(bool isTransformLayer MEMBER isTransformLayer FINAL)
     Q_PROPERTY(bool isCameraLayer MEMBER isCameraLayer FINAL)
@@ -154,6 +155,7 @@ public:
     QString adjustmentScope;
     QString parentTrackId;
     bool isAdjustmentLane = false;
+    bool showAsRow = false;
     QString adjustmentKind;
     bool isTransformLayer = false;
     bool isCameraLayer = false;
@@ -258,15 +260,25 @@ public:
     bool operator==(const AudioLevels &) const = default;
 };
 
-// A timeline (composite sequence) by id and the name of the bin asset that holds it.
+// A timeline (composite or linked aspect-ratio sequence) by id and the name of its bin asset.
 struct SequenceRef
 {
     Q_GADGET
     Q_PROPERTY(QString id MEMBER id FINAL)
     Q_PROPERTY(QString name MEMBER name FINAL)
+    Q_PROPERTY(int width MEMBER width FINAL)
+    Q_PROPERTY(int height MEMBER height FINAL)
+    Q_PROPERTY(bool linkedToMaster MEMBER linkedToMaster FINAL)
+    Q_PROPERTY(QString aspectLabel MEMBER aspectLabel FINAL)
+    Q_PROPERTY(int conflictCount MEMBER conflictCount FINAL)
 public:
     QString id;
     QString name;
+    int width = 0;
+    int height = 0;
+    bool linkedToMaster = false;
+    QString aspectLabel;
+    int conflictCount = 0;
     bool operator==(const SequenceRef &) const = default;
 };
 
